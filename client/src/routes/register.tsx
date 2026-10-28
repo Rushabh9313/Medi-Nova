@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { HeartPulse, Loader2, Stethoscope } from "lucide-react";
+import { Eye, EyeOff, HeartPulse, Loader2, Stethoscope } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AuthLayout } from "@/components/auth/auth-layout";
@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DatePicker } from "@/components/ui/date-picker";
 import { API_BASE_URL, type Role } from "@/lib/api";
 import { dashboardPathFor, useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -95,6 +96,7 @@ function RegisterPage() {
   const navigate = useNavigate();
   const [role, setRole] = useState<Role>("Patient");
   const [form, setForm] = useState<FormState>(INITIAL);
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loadingDepartments, setLoadingDepartments] = useState(false);
@@ -242,16 +244,26 @@ function RegisterPage() {
           </div>
 
           <Field id="password" label="Password">
-            <Input
-              id="password"
-              type="password"
-              required
-              minLength={8}
-              placeholder="At least 8 characters, with at least one letter and one number."
-              value={form['password'] ?? ""}
-              onChange={(e) => set("password")(e.target.value)}
-              className="h-11 rounded-xl"
-            />
+            <div className="relative">
+              <Input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={8}
+                placeholder="At least 8 characters, with at least one letter and one number."
+                value={form['password'] ?? ""}
+                onChange={(e) => set("password")(e.target.value)}
+                className="h-11 rounded-xl pr-11"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword((visible) => !visible)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
             <p className="text-xs text-muted-foreground">
               At least 8 characters, with at least one letter and one number.
             </p>
@@ -261,12 +273,12 @@ function RegisterPage() {
             <div className="space-y-4 rounded-2xl bg-secondary/50 p-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field id="dob" label="Date of birth">
-                  <Input
-                    id="dob"
-                    type="date"
+                  <DatePicker
                     value={form['dob'] ?? ""}
-                    onChange={(e) => set("dob")(e.target.value)}
-                    className="h-11 rounded-xl bg-background"
+                    onChange={(val) => set("dob")(val)}
+                    maxDate={new Date()}
+                    placeholder="Select date of birth..."
+                    className="h-11 rounded-xl bg-background w-full"
                   />
                 </Field>
                 <Field label="Gender">

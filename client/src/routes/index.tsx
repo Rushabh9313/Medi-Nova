@@ -36,6 +36,7 @@ function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [showAdminId, setShowAdminId] = useState(false);
   const [adminId, setAdminId] = useState("");
+  const [adminName, setAdminName] = useState("");
 
   useEffect(() => {
     if (ready && user) navigate({ to: dashboardPathFor(user.role), replace: true });
@@ -45,7 +46,12 @@ function LoginPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const authed = await login(email.trim(), password, adminId.trim() || undefined);
+      const authed = await login(
+        email.trim(),
+        password,
+        adminId.trim() || undefined,
+        adminName.trim() || undefined
+      );
       toast.success(`Welcome back, ${authed?.name ?? "there"}`);
       navigate({ to: dashboardPathFor(authed?.role), replace: true });
     } catch (err) {
@@ -109,21 +115,53 @@ function LoginPage() {
                 onClick={() => setShowAdminId(true)}
                 className="text-xs text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
               >
-                Signing in as hospital admin?
+                Signing in as hospital admin / receptionist?
               </button>
             ) : (
-              <>
-                <Label htmlFor="adminId" className="text-xs text-muted-foreground">
-                  Admin ID
-                </Label>
-                <Input
-                  id="adminId"
-                  value={adminId}
-                  onChange={(e) => setAdminId(e.target.value)}
-                  placeholder="Hospital admin ID"
-                  className="h-10 rounded-xl text-sm"
-                />
-              </>
+              <div className="rounded-xl border border-border/80 bg-secondary/20 p-3.5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">
+                    Hospital Staff Identity
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAdminId(false);
+                      setAdminId("");
+                      setAdminName("");
+                    }}
+                    className="text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="adminId" className="text-[11px] text-muted-foreground">
+                      Admin ID
+                    </Label>
+                    <Input
+                      id="adminId"
+                      value={adminId}
+                      onChange={(e) => setAdminId(e.target.value)}
+                      placeholder="e.g. ADM_001"
+                      className="h-9 rounded-lg text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="adminName" className="text-[11px] text-muted-foreground">
+                      Staff Name (Optional)
+                    </Label>
+                    <Input
+                      id="adminName"
+                      value={adminName}
+                      onChange={(e) => setAdminName(e.target.value)}
+                      placeholder="e.g. Priya Sharma"
+                      className="h-9 rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
             )}
           </div>
 

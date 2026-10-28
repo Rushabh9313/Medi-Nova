@@ -6,8 +6,10 @@ interface AuthContextValue {
   user: AuthUser | null;
   role: Role | null;
   ready: boolean;
-  login: (email: string, password: string, adminId?: string) => Promise<AuthUser>;
+  login: (email: string, password: string, adminId?: string, name?: string) => Promise<AuthUser>;
   register: (payload: Record<string, unknown>) => Promise<AuthUser>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  updateUser: (partial: Partial<AuthUser>) => void;
   logout: () => void;
 }
 
@@ -48,9 +50,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(
-    async (email: string, password: string, adminId?: string) => {
+    async (email: string, password: string, adminId?: string, name?: string) => {
       const body: Record<string, unknown> = { email, password };
       if (adminId) body['adminId'] = adminId;
+      if (name) body['name'] = name;
       const res = await apiRequest<Record<string, unknown>>("/api/auth/login", {
         method: "POST",
         auth: false,
@@ -73,14 +76,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      await apiRequest<Record<string, unknown>>("/api/auth/change-password", {
+        method: "POST",
+        body: { currentPassword, newPassword },
+      });
+      setUser((prev) => {
+        if (!prev) return null;
+        const updated = { ...prev, mustChangePassword: false };
+        userStore.set(updated);
+        return updated;
+      });
+    },
+    [],
+  );
+
+  const updateUser = useCallback((partial: Partial<AuthUser>) => {
+    setUser((prev) => {
+      if (!prev) return null;
+      const updated = { ...prev, ...partial };
+      userStore.set(updated);
+      return updated;
+    });
+  }, []);
+
   const logout = useCallback(() => {
     tokenStore.clear();
     setUser(null);
   }, []);
 
   const value = useMemo(
-    () => ({ user, role: user?.role ?? null, ready, login, register, logout }),
-    [user, ready, login, register, logout],
+    () => ({ user, role: user?.role ?? null, ready, login, register, changePassword, updateUser, logout }),
+    [user, ready, login, register, changePassword, updateUser, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

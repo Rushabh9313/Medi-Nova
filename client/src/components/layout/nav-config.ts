@@ -43,6 +43,7 @@ export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { label: "Appointments", to: "/admin/appointments", icon: ClipboardList, primary: true },
     { label: "Follow-up List", to: "/admin/follow-up", icon: PhoneCall, primary: true },
     { label: "Doctor Leave", to: "/admin/leave", icon: CalendarOff },
+    { label: "Activity Log", to: "/admin/activity", icon: Activity },
     { label: "Billing", to: "/admin/billing", icon: BadgeIndianRupee, primary: true },
   ],
 };

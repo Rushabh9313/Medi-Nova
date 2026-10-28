@@ -1,5 +1,6 @@
 node_modules/
 .env
+.env.*
 .env.local
 __pycache__/
 *.pyc
@@ -9,3 +10,7 @@ build/
 dist/
 .DS_Store
 .vscode/
+scratch/
+client_old_backup/
+*.zip
+*.docx

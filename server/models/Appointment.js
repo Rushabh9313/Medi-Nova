@@ -52,11 +52,31 @@ const appointmentSchema = new mongoose.Schema({
       'Pending',
       'Confirmed',
       'CancelledByPatient',
+      'CancelledByAdmin',
+      'CancelledDueToDoctorLeave',
+      'Cancelled',
       'NoResponse',
       'CheckedIn',
       'Completed',
     ],
     default: 'Pending',
+  },
+  cancellationReason: {
+    type: String,
+  },
+  isEmergency: {
+    type: Boolean,
+    default: false,
+  },
+  queueShifted: {
+    type: Boolean,
+    default: false,
+  },
+  shiftReason: {
+    type: String,
+  },
+  walkinTicketNumber: {
+    type: String,
   },
 }, { timestamps: true });
 

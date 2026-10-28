@@ -112,6 +112,38 @@ exports.loginValidation = [
     .withMessage('Password is required'),
 ];
 
+exports.createAdminValidation = [
+  body('name')
+    .trim()
+    .notEmpty()
+    .withMessage('Name is required')
+    .isLength({ min: 2 })
+    .withMessage('Name must be at least 2 characters'),
+  body('email')
+    .trim()
+    .normalizeEmail()
+    .isEmail()
+    .withMessage('Valid email is required'),
+  body('shift')
+    .optional()
+    .isIn(['Morning', 'Evening', 'Night', 'General'])
+    .withMessage('Shift must be Morning, Evening, Night, or General'),
+  body('phone')
+    .optional()
+    .trim(),
+];
+
+exports.changePasswordValidation = [
+  body('currentPassword')
+    .notEmpty()
+    .withMessage('Current password is required'),
+  body('newPassword')
+    .isLength({ min: 8 })
+    .withMessage('New password must be at least 8 characters')
+    .matches(/^(?=.*[a-zA-Z])(?=.*[0-9])/)
+    .withMessage('New password must contain at least one letter and one number'),
+];
+
 exports.handleValidationErrors = (req, res, next) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {

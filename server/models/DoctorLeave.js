@@ -16,6 +16,38 @@ const doctorLeaveSchema = new mongoose.Schema({
   },
   reason: {
     type: String,
+    default: 'Personal Leave',
+  },
+  leaveType: {
+    type: String,
+    enum: ['SingleDay', 'MultiDay', 'Extended'],
+    default: 'SingleDay',
+  },
+  isExtendedLeave: {
+    type: Boolean,
+    default: false,
+  },
+  status: {
+    type: String,
+    enum: ['Active', 'Cancelled'],
+    default: 'Active',
+  },
+  affectedCount: {
+    type: Number,
+    default: 0,
+  },
+  affectedAppointmentIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Appointment',
+  }],
+  appliedByRole: {
+    type: String,
+    enum: ['Doctor', 'Admin'],
+    default: 'Doctor',
+  },
+  appliedByUserId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
   },
 }, { timestamps: true });
 

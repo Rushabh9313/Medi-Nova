@@ -24,7 +24,7 @@ const userSchema = new mongoose.Schema({
   },
   phone: {
     type: String,
-    required: true,
+    default: '0000000000',
   },
   status: {
     type: String,

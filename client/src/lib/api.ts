@@ -12,10 +12,15 @@ export type Role = "Patient" | "Doctor" | "Admin";
 
 export interface AuthUser {
   _id?: string;
+  id?: string;
   name: string;
   email: string;
   role: Role;
   phone?: string;
+  adminId?: string;
+  isSuperAdmin?: boolean;
+  mustChangePassword?: boolean;
+  shift?: string;
   department?: string;
   specialization?: string;
   [key: string]: unknown;
@@ -71,14 +76,23 @@ export async function apiRequest<T>(
   let res: Response;
   try {
     const init: RequestInit = { method, headers };
-    if (body !== undefined) init.body = JSON.stringify(body);
+    if (body !== undefined) {
+      init.body = typeof body === "string" ? body : JSON.stringify(body);
+    }
     res = await fetch(`${API_BASE_URL}${path}`, init);
   } catch {
     throw new ApiError("Cannot reach the MediNova server. Is the backend running?", 0);
   }
 
   const text = await res.text();
-  const data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  let data: Record<string, unknown> = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      data = { message: text };
+    }
+  }
 
   if (!res.ok) {
     const message =

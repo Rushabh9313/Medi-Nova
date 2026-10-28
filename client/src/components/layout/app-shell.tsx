@@ -10,6 +10,8 @@ import { dashboardPathFor, useAuth } from "@/lib/auth";
 import type { Role } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+import { ChangePasswordModal } from "@/components/auth/change-password-modal";
+
 function initials(name: string) {
   return name
     .split(" ")
@@ -107,7 +109,13 @@ export function AppShell({ role, children }: { role: Role; children: ReactNode }
           </span>
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{user.name}</p>
-            <p className="truncate text-xs text-muted-foreground">{ROLE_LABEL[role]}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {user.adminId ? (
+                <span className="font-mono text-primary font-medium">{user.adminId} {user.shift ? `• ${user.shift}` : ""}</span>
+              ) : (
+                ROLE_LABEL[role]
+              )}
+            </p>
           </div>
         </div>
         <Button variant="ghost" size="sm" className="mt-2 w-full justify-start gap-2 text-muted-foreground" onClick={handleLogout}>
@@ -164,6 +172,7 @@ export function AppShell({ role, children }: { role: Role; children: ReactNode }
           })}
         </ul>
       </nav>
+      <ChangePasswordModal />
     </div>
   );
 }
