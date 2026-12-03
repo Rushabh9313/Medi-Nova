@@ -28,34 +28,34 @@ Build a hospital management platform that digitizes core operations AND adds tar
 - Patient views own appointments; Doctor views own queue; Doctor/Admin update status.
 - No queue math, no AI yet — plain booking only.
 
-### 4.3 Appointment Booking — Stage 2 (NOT STARTED)
+### 4.3 Appointment Booking — Stage 2
 - Requirement: booking must compute `queuePosition` and `estimatedWindowStart/End` using the doctor's `avgConsultationTime` and current queue length for that date.
 - No fixed time slot is ever shown to the patient — always a range + queue position.
 
-### 4.4 AI Symptom Triage (NOT STARTED — next up)
+### 4.4 AI Symptom Triage
 - Requirement: `POST /predict-triage` (Python service) accepts free-text symptoms, returns `{ department, recommendedDoctorId, urgency }`.
 - Node backend wraps this as `POST /api/ai/triage`, called before booking; patient can accept or override.
 - V1 implementation: rule/keyword-based mapping. Upgradeable later to a trained classifier without changing the contract.
 
-### 4.5 PRCS — Predictive Reminder & Confirmation System (NOT STARTED)
+### 4.5 PRCS — Predictive Reminder & Confirmation System
 - Reminders sent T-2 days and day-of via SMS gateway.
 - Patient self-confirms/cancels.
 - If no response by cutoff: `POST /predict-noshow-risk` (Python) returns a 0–1 score using lead time, day of week, past no-show count.
 - **Hard constraint:** risk score is written to `NoShow_Predictions` and exposed ONLY via an Admin follow-up endpoint. It must never modify `Appointment.status` or `queuePosition` automatically. This is a non-negotiable requirement, not a nice-to-have.
 - Admin manually calls and records outcome (Confirmed/Cancelled/Unreachable).
 
-### 4.6 Dynamic Queue Time Estimator (NOT STARTED)
+### 4.6 Dynamic Queue Time Estimator
 - Same engine as 4.3; also handles live shifts when emergencies/walk-ins/no-shows change the queue mid-day.
 
-### 4.7 Emergency & Walk-in Handling (NOT STARTED)
+### 4.7 Emergency & Walk-in Handling
 - Emergency → inserted at front of live queue (justified: real-time observed urgency, not prediction).
 - Regular walk-in → appended to end of queue, after all booked patients.
 
-### 4.8 Doctor Leave Management (NOT STARTED)
+### 4.8 Doctor Leave Management
 - Single-day leave → cancels/reschedules affected appointments, notifies patients.
 - Extended leave (≥7 consecutive days, configurable) → additionally shows an advance notice on the doctor's booking page for prospective patients.
 
-### 4.9 Admin Dashboard (NOT STARTED)
+### 4.9 Admin Dashboard
 - Aggregated view: today's appointments, revenue snapshot, doctor utilization, PRCS follow-up list.
 
 ## 5. Explicitly Out of Scope (Phase 1)
@@ -76,7 +76,9 @@ Build a hospital management platform that digitizes core operations AND adds tar
 - Fairness constraint on PRCS visibly enforced in code and explainable in viva.
 - Diagrams, SRS, and documentation consistent with actual implementation at submission time.
 
-## 8. Build Order (dependency-driven)
+## 8. Original build order (historical)
+
+The steps below document the original sequence. The current implementation and local verification commands are in the root README.
 
 1. Auth ✅
 2. Booking Stage 1 ✅

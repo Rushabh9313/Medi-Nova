@@ -33,6 +33,9 @@ const notificationSchema = new mongoose.Schema({
   actionUrl: {
     type: String,
   },
+  smsStatus: { type: String, enum: ['Pending', 'Sending', 'Accepted', 'NeedsReview'] },
+  smsReplyCode: { type: String, index: true, sparse: true },
+  smsRecipient: String,
   isRead: {
     type: Boolean,
     default: false,

@@ -1,3 +1,4 @@
+import { hospitalDate } from "@/lib/hospital-date";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   Calendar as CalendarIcon,
@@ -147,7 +148,7 @@ function Page() {
   const defaultDate = useMemo(() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
-    return d.toISOString().split("T")[0];
+    return hospitalDate(d);
   }, []);
 
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -161,6 +162,8 @@ function Page() {
   const [loadingData, setLoadingData] = useState(true);
   const [queueLoading, setQueueLoading] = useState(false);
   const [queuePreview, setQueuePreview] = useState<QueuePreview | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [bookingInProgress, setBookingInProgress] = useState(false);
   const [successData, setSuccessData] = useState<BookingSuccessData | null>(null);
   const [doctorLeaveInfo, setDoctorLeaveInfo] = useState<DoctorLeaveInfo | null>(null);
@@ -212,7 +215,7 @@ function Page() {
   useEffect(() => {
     if (filteredDoctors.length > 0) {
       if (!selectedDoctorId || !filteredDoctors.some((d) => d._id === selectedDoctorId)) {
-        setSelectedDoctorId(filteredDoctors[0]._id);
+        setSelectedDoctorId(filteredDoctors[0]?._id ?? "");
       }
     } else {
       setSelectedDoctorId("");
@@ -221,8 +224,10 @@ function Page() {
 
   // Fetch real-time queue preview whenever selected doctor or date changes
   useEffect(() => {
+    setQueuePreview(null);
+    setPreviewFailed(false);
     if (!selectedDoctorId || !appointmentDate) {
-      setQueuePreview(null);
+      setQueueLoading(false);
       return;
     }
 
@@ -236,8 +241,8 @@ function Page() {
         if (active && res.success && res.data) {
           setQueuePreview(res.data);
         }
-      } catch (err) {
-        // Silently handle preview errors
+      } catch {
+        if (active) setPreviewFailed(true);
       } finally {
         if (active) setQueueLoading(false);
       }
@@ -247,7 +252,7 @@ function Page() {
     return () => {
       active = false;
     };
-  }, [selectedDoctorId, appointmentDate]);
+  }, [selectedDoctorId, appointmentDate, previewAttempt]);
 
   // Fetch doctor's leave calendar and extended leave notices
   useEffect(() => {
@@ -422,8 +427,10 @@ function Page() {
                       {filteredDoctors.map((doc) => {
                         const isSelected = doc._id === selectedDoctorId;
                         return (
-                          <div
+                          <button
                             key={doc._id}
+                            type="button"
+                            aria-pressed={isSelected}
                             onClick={() => setSelectedDoctorId(doc._id)}
                             className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-3 text-left ${
                               isSelected
@@ -431,29 +438,29 @@ function Page() {
                                 : "border-border/60 hover:border-primary/40 bg-card hover:bg-card/80"
                             }`}
                           >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <h4 className="text-sm font-semibold truncate">
+                            <span className="min-w-0">
+                              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span className="wrap-anywhere text-sm font-semibold">
                                   {doc.userId?.name || "Dr. Specialist"}
-                                </h4>
+                                </span>
                                 {isSelected && (
-                                  <Badge className="bg-primary text-primary-foreground text-[10px] h-4 px-1.5 font-normal">
+                                  <span className="rounded-md bg-primary text-primary-foreground text-[10px] px-1.5 font-normal">
                                     Selected
-                                  </Badge>
+                                  </span>
                                 )}
-                              </div>
-                              <p className="text-xs text-muted-foreground truncate">
+                              </span>
+                              <span className="block wrap-anywhere text-xs text-muted-foreground">
                                 {doc.specialization} &bull; {doc.qualification}
-                              </p>
-                              <div className="flex items-center gap-3 mt-1 text-[11px] text-muted-foreground">
+                              </span>
+                              <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                                 <span className="flex items-center gap-1">
                                   <Clock className="h-3 w-3" />
                                   Shift: {doc.shiftStart} – {doc.shiftEnd}
                                 </span>
                                 <span>Fee: ₹{doc.consultationFee}</span>
-                              </div>
-                            </div>
-                            <div
+                              </span>
+                            </span>
+                            <span
                               className={`h-5 w-5 rounded-full border grid place-items-center shrink-0 ${
                                 isSelected
                                   ? "border-primary bg-primary text-primary-foreground"
@@ -461,8 +468,8 @@ function Page() {
                               }`}
                             >
                               {isSelected && <CheckCircle2 className="h-3.5 w-3.5" />}
-                            </div>
-                          </div>
+                            </span>
+                          </button>
                         );
                       })}
                     </div>
@@ -487,9 +494,10 @@ function Page() {
                     Appointment Date
                   </Label>
                   <DatePicker
+                    id="date-input"
                     value={appointmentDate}
                     onChange={(val) => setAppointmentDate(val)}
-                    minDate={new Date()}
+                    minDate={hospitalDate()}
                     placeholder="Select appointment date..."
                     className="w-full text-sm h-10"
                   />
@@ -526,7 +534,7 @@ function Page() {
           <div className="lg:col-span-5 space-y-6">
             <Card className="border border-border/60 shadow-sm overflow-hidden">
               <CardHeader className="bg-primary/5 pb-4 border-b border-border/40">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle className="text-base flex items-center gap-2">
                     <Ticket className="h-4 w-4 text-primary" />
                     Live Queue Window Estimate
@@ -573,7 +581,7 @@ function Page() {
                       <div className="text-3xl font-extrabold text-foreground tracking-tight">
                         Token #{queuePreview.nextQueuePosition}
                       </div>
-                      <div className="pt-2 border-t border-primary/20 flex items-center justify-center gap-2 text-sm font-medium text-foreground">
+                      <div className="pt-2 border-t border-primary/20 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm font-medium text-foreground">
                         <Clock className="h-4 w-4 text-primary" />
                         <span>Estimated Arrival:</span>
                         <span className="font-bold text-primary">
@@ -626,7 +634,10 @@ function Page() {
                   </div>
                 ) : (
                   <div className="py-8 text-center text-xs text-muted-foreground">
-                    Select a specialist and appointment date to preview your queue token.
+                    {previewFailed ? <div role="alert" className="space-y-2">
+                      <p>Could not load this doctor's queue for the selected date.</p>
+                      <Button type="button" variant="outline" size="sm" onClick={() => setPreviewAttempt(n => n + 1)}>Retry queue preview</Button>
+                    </div> : "Select a specialist and appointment date to preview your queue token."}
                   </div>
                 )}
 
@@ -637,9 +648,10 @@ function Page() {
                     !selectedDoctorId ||
                     !appointmentDate ||
                     queueLoading ||
+                    !queuePreview ||
                     !!queuePreview?.isOnLeave
                   }
-                  className={`w-full h-11 text-sm font-semibold gap-2 shadow-sm ${
+                  className={`h-auto min-h-11 w-full whitespace-normal py-2 text-sm font-semibold gap-2 shadow-sm ${
                     queuePreview?.isOnLeave ? "opacity-60 cursor-not-allowed bg-rose-600 hover:bg-rose-600 text-white" : ""
                   }`}
                 >

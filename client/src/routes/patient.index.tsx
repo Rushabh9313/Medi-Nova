@@ -159,8 +159,8 @@ function Page() {
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Welcome Banner */}
-      <div className="p-6 rounded-3xl bg-gradient-to-r from-primary/10 via-primary/5 to-card border border-primary/20 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
+      <div className="p-4 sm:p-6 rounded-3xl bg-gradient-to-r from-primary/10 via-primary/5 to-card border border-primary/20 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="min-w-0 wrap-anywhere">
           <Badge className="bg-primary/20 text-primary border-primary/30 text-[11px] mb-2 font-semibold">
             Patient Health Portal
           </Badge>
@@ -173,18 +173,18 @@ function Page() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="grid gap-2 sm:flex sm:flex-wrap md:shrink-0">
           <Button
             onClick={() => navigate({ to: "/patient/triage" as any })}
             variant="outline"
-            className="text-xs gap-1.5 h-10 border-primary/30 text-primary hover:bg-primary/10"
+            className="text-xs gap-1.5 h-11 border-primary/30 text-primary hover:bg-primary/10"
           >
             <Sparkles className="h-4 w-4" />
             AI Symptom Triage
           </Button>
           <Button
             onClick={() => navigate({ to: "/patient/book" as any })}
-            className="text-xs gap-1.5 h-10 font-semibold shadow-sm"
+            className="text-xs gap-1.5 h-11 font-semibold shadow-sm"
           >
             <Plus className="h-4 w-4" />
             Book Consultation
@@ -276,7 +276,7 @@ function Page() {
                 <div className="mt-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
                   <span>
-                    <strong>Queue Shift Notice:</strong> Arrival window adjusted by +15 min due to an urgent emergency patient intake ahead in the OPD queue.
+                    {nextUpcoming.shiftReason || "Your estimated arrival window has changed."}
                   </span>
                 </div>
               )}

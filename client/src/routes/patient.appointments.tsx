@@ -252,7 +252,7 @@ function Page() {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1.5 border-b border-border/60 pb-2">
+      <div className="grid grid-cols-2 gap-1.5 border-b border-border/60 pb-2 sm:flex sm:flex-wrap sm:items-center">
         <button
           type="button"
           onClick={() => setFilterTab("upcoming")}
@@ -394,7 +394,7 @@ function Page() {
                         <div className="mt-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-start gap-2 text-xs text-amber-700 dark:text-amber-300">
                           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-500" />
                           <div>
-                            <span className="font-bold">Queue Shift Notice:</span> Your estimated arrival window was adjusted by +15 min due to an urgent emergency patient intake ahead in the doctor's live queue. Thank you for your patience!
+                            {appt.shiftReason || "Your estimated arrival window has changed."}
                           </div>
                         </div>
                       )}

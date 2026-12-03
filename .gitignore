@@ -14,3 +14,4 @@ scratch/
 client_old_backup/
 *.zip
 *.docx
+!/MediNova_College_Project_Report.docx

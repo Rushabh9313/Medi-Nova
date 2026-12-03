@@ -1,3 +1,4 @@
+const {doctorScope} = require('../services/doctorRoster');
 const Prescription = require('../models/Prescription');
 const Appointment = require('../models/Appointment');
 const Doctor = require('../models/Doctor');
@@ -185,7 +186,14 @@ exports.getMyPrescriptions = async (req, res) => {
 exports.getPrescriptionByAppointment = async (req, res) => {
   try {
     const { appointmentId } = req.params;
-    const prescription = await Prescription.findOne({ appointmentId })
+    const scope = { appointmentId, ...await doctorScope(req.user) };
+    if (req.user.role !== 'Admin') {
+      const isPatient = req.user.role === 'Patient';
+      const profile = await (isPatient ? Patient : Doctor).findOne({ userId: req.user._id }).select('_id');
+      if (!profile) return res.status(403).json({ success: false, message: 'Access denied', data: null });
+      scope[isPatient ? 'patientId' : 'doctorId'] = profile._id;
+    }
+    const prescription = await Prescription.findOne(scope)
       .populate({
         path: 'doctorId',
         populate: [
@@ -249,7 +257,7 @@ exports.getDoctorPrescriptions = async (req, res) => {
 // GET /api/prescriptions
 exports.getAllPrescriptions = async (req, res) => {
   try {
-    const prescriptions = await Prescription.find()
+    const prescriptions = await Prescription.find(await doctorScope(req.user))
       .sort({ createdAt: -1 })
       .populate({
         path: 'doctorId',

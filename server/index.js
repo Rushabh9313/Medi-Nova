@@ -41,7 +41,8 @@ const corsOptions = {
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 1000,
+  max: 5,
+  skipSuccessfulRequests: true,
   message: {
     success: false,
     message: 'Too many login attempts. Please try again in a few minutes.',
@@ -54,11 +55,10 @@ const loginLimiter = rateLimit({
 app.use(cors(corsOptions));
 app.use(express.json());
 
-connectDB().then(() => {
-  seedMissingDepartmentsAndDoctors();
-  activityService.seedInitialActivities();
-});
 
+
+app.use('/api/reports', require('./routes/reportRoutes'));
+app.use('/api/billing', require('./routes/billingRoutes'));
 app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/departments', departmentRoutes);
@@ -68,6 +68,7 @@ app.use('/api/ai', aiRoutes);
 app.use('/api/prescriptions', prescriptionRoutes);
 app.use('/api/leave', leaveRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/sms', require('./routes/smsReplyRoutes'));
 app.use('/api/prcs', prcsRoutes);
 app.use('/api/activity', activityRoutes);
 
@@ -75,6 +76,12 @@ app.get('/', (req, res) => {
   res.json({ message: 'MediNova server is running' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+if (require.main === module) {
+  connectDB().then(async () => {
+    await seedMissingDepartmentsAndDoctors();
+    await activityService.seedInitialActivities();
+    require('./services/reminderService').startScheduler();
+    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+  }).catch(error => { console.error('Startup failed:', error.message); process.exitCode = 1; });
+}
+module.exports = app;

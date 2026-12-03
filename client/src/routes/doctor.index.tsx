@@ -1,3 +1,4 @@
+import { hospitalDate } from "@/lib/hospital-date";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   LayoutDashboard,
@@ -42,7 +43,6 @@ import {
 } from "@/components/ui/table";
 import { DoctorCalendarPopover } from "@/components/doctor/doctor-calendar-popover";
 import { PrescriptionModal } from "@/components/doctor/prescription-modal";
-import { WalkinEmergencyModal } from "@/components/admin/walkin-emergency-modal";
 
 export const Route = createFileRoute("/doctor/")({
   head: () => ({
@@ -99,11 +99,11 @@ function Page() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const todayStr = useMemo(() => new Date().toISOString().split("T")[0], []);
+  const todayStr = useMemo(() => hospitalDate(), []);
   const tomorrowStr = useMemo(() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
-    return d.toISOString().split("T")[0];
+    return hospitalDate(d);
   }, []);
 
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
@@ -117,8 +117,6 @@ function Page() {
   const [prescribingAppt, setPrescribingAppt] = useState<Appointment | null>(null);
   const [prescriptionModalOpen, setPrescriptionModalOpen] = useState(false);
 
-  // Walk-in & Emergency modal state
-  const [walkinModalOpen, setWalkinModalOpen] = useState(false);
 
   const fetchQueue = async () => {
     setLoading(true);
@@ -149,11 +147,10 @@ function Page() {
     fetchQueue();
   }, [selectedDate]);
 
-  const updateStatus = async (id: string, status: string, checkedIn?: boolean) => {
+  const updateStatus = async (id: string, status: string) => {
     setUpdatingId(id);
     try {
       const body: Record<string, any> = { status };
-      if (checkedIn !== undefined) body.checkedIn = checkedIn;
 
       const res = await apiRequest<{ success: boolean; message: string }>(
         `/api/appointments/${id}/status`,
@@ -367,14 +364,6 @@ function Page() {
           />
 
           <Button
-            onClick={() => setWalkinModalOpen(true)}
-            className="text-xs h-9 gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm"
-          >
-            <Ticket className="h-3.5 w-3.5" />
-            + Add Walk-in
-          </Button>
-
-          <Button
             variant="outline"
             size="sm"
             onClick={fetchQueue}
@@ -536,18 +525,6 @@ function Page() {
 
             {/* Quick Actions for Next Patient */}
             <div className="flex items-center gap-2 self-end md:self-center shrink-0 flex-wrap">
-              {!nextPatient.checkedIn && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={updatingId === nextPatient._id}
-                  onClick={() => updateStatus(nextPatient._id, "CheckedIn", true)}
-                  className="text-xs h-9 border-purple-300 text-purple-700 dark:text-purple-300 hover:bg-purple-500/10 gap-1.5"
-                >
-                  <UserCheck className="h-3.5 w-3.5" />
-                  Check In
-                </Button>
-              )}
               <Button
                 size="sm"
                 onClick={() => handleOpenPrescription(nextPatient)}
@@ -690,7 +667,7 @@ function Page() {
                               className="text-[10px] text-amber-500 font-medium block mt-0.5"
                               title={appt.shiftReason || "Arrival window adjusted"}
                             >
-                              ⚠️ Shifted (+15m)
+                              ⚠️ Window updated
                             </span>
                           )}
                         </TableCell>
@@ -719,18 +696,6 @@ function Page() {
                                   >
                                     <Flame className="h-3 w-3 text-red-500" />
                                     Escalate
-                                  </Button>
-                                )}
-
-                                {!appt.checkedIn && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={isUpdating}
-                                    onClick={() => updateStatus(appt._id, "CheckedIn", true)}
-                                    className="text-[11px] h-7 px-2 border-purple-300 text-purple-700 dark:text-purple-300 hover:bg-purple-500/10"
-                                  >
-                                    Check In
                                   </Button>
                                 )}
 
@@ -784,13 +749,6 @@ function Page() {
         onOpenChange={setPrescriptionModalOpen}
         appointment={prescribingAppt}
         onPrescriptionSaved={fetchQueue}
-      />
-
-      {/* Walk-in & Emergency Dialog */}
-      <WalkinEmergencyModal
-        open={walkinModalOpen}
-        onOpenChange={setWalkinModalOpen}
-        onSuccess={fetchQueue}
       />
     </div>
   );

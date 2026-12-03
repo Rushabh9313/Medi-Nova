@@ -36,18 +36,15 @@ exports.protect = async (req, res, next) => {
       });
     }
 
+    if (user.status === 'Inactive') return res.status(403).json({message:'Account inactive'});
     req.user = user;
     if (user.role === 'Admin') {
-      if (decoded.adminId) {
-        req.user.adminId = decoded.adminId;
-        req.user.isSuperAdmin = !!decoded.isSuperAdmin;
-      } else {
-        const adminRecord = await Admin.findOne({ userId: user._id });
-        if (adminRecord) {
-          req.user.adminId = adminRecord.adminId;
-          req.user.isSuperAdmin = !!adminRecord.isSuperAdmin;
-        }
-      }
+      const record = await Admin.findOne({ userId: user._id }).lean();
+      if (!record || user.status === 'Inactive') return res.status(403).json({ message: 'Staff access unavailable' });
+      req.user.adminId = record.adminId;
+      req.user.isSuperAdmin = record.isSuperAdmin === true;
+      req.user.shift = record.shift;
+      req.user.mustChangePassword = record.mustChangePassword;
     }
 
     next();
@@ -70,7 +67,8 @@ exports.authorize = (...roles) => {
       });
     }
 
-    if (!roles.includes(req.user.role)) {
+    const staffRole = req.user.isSuperAdmin ? 'SuperAdmin' : 'Reception';
+    if (!roles.includes(req.user.role) && !(req.user.role === 'Admin' && roles.includes(staffRole))) {
       return res.status(403).json({
         success: false,
         message: 'You are not authorized to access this resource',

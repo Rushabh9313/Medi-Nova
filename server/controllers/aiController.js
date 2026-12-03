@@ -1,5 +1,5 @@
+const {roster} = require('../services/doctorRoster');
 const aiService = require('../services/aiService');
-const Doctor = require('../models/Doctor');
 const Department = require('../models/Department');
 
 exports.triageSymptoms = async (req, res) => {
@@ -24,21 +24,13 @@ exports.triageSymptoms = async (req, res) => {
       });
 
       if (dept) {
-        doctors = await Doctor.find({ departmentId: dept._id })
-          .populate('userId', 'name email phone')
-          .populate('departmentId', 'departmentName description')
-          .limit(6)
-          .lean();
+        doctors = (await roster(req.user, {departmentId:dept._id})).slice(0,6);
       }
     }
 
     // If no specific doctors found or if Emergency/General, return General Medicine or all top doctors
     if (doctors.length === 0) {
-      doctors = await Doctor.find()
-        .populate('userId', 'name email phone')
-        .populate('departmentId', 'departmentName description')
-        .limit(6)
-        .lean();
+      doctors = (await roster(req.user)).slice(0,6);
     }
 
     return res.status(200).json({

@@ -1,3 +1,4 @@
+import { hospitalDate } from "@/lib/hospital-date";
 import { useState, useEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -75,7 +76,7 @@ interface LeaveRecord {
 }
 
 function DoctorLeavePage() {
-  const tomorrowStr = new Date(Date.now() + 86400000).toISOString().split("T")[0];
+  const tomorrowStr = hospitalDate(new Date(Date.now() + 86400000));
   const [startDate, setStartDate] = useState(tomorrowStr);
   const [endDate, setEndDate] = useState(tomorrowStr);
   const [reason, setReason] = useState("Personal Leave");
@@ -204,11 +205,11 @@ function DoctorLeavePage() {
   const setQuickRange = (days: number) => {
     const s = new Date();
     s.setDate(s.getDate() + 1);
-    const startIso = s.toISOString().split("T")[0];
+    const startIso = hospitalDate(s);
 
     const e = new Date(s);
     e.setDate(e.getDate() + days - 1);
-    const endIso = e.toISOString().split("T")[0];
+    const endIso = hospitalDate(e);
 
     setStartDate(startIso);
     setEndDate(endIso);
@@ -362,7 +363,7 @@ function DoctorLeavePage() {
                   <label className="text-xs font-semibold">Start Date</label>
                   <DatePicker
                     value={startDate}
-                    minDate={new Date()}
+                    minDate={hospitalDate()}
                     placeholder="Select start date"
                     onChange={(val) => {
                       setStartDate(val);
@@ -377,7 +378,7 @@ function DoctorLeavePage() {
                   <label className="text-xs font-semibold">End Date</label>
                   <DatePicker
                     value={endDate}
-                    minDate={startDate ? new Date(startDate) : new Date()}
+                    minDate={startDate || hospitalDate()}
                     placeholder="Select end date"
                     onChange={(val) => setEndDate(val)}
                   />
@@ -457,13 +458,14 @@ function DoctorLeavePage() {
                         These appointments will be automatically marked as <em>CancelledDueToDoctorLeave</em> and each patient will immediately receive an electronic notification with a direct rescheduling link.
                       </p>
                       {impact.affectedAppointments.length > 0 && (
-                        <button
+                        <Button
                           type="button"
                           onClick={() => setShowAffectedModal(!showAffectedModal)}
-                          className="mt-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-400 underline hover:opacity-80"
+                          variant="outline" size="sm" aria-expanded={showAffectedModal}
+                          className="mt-2 h-auto whitespace-normal py-2"
                         >
                           {showAffectedModal ? "Hide affected patient list" : `View ${impact.affectedAppointments.length} affected patient(s)`}
-                        </button>
+                        </Button>
                       )}
                     </div>
                   ) : (

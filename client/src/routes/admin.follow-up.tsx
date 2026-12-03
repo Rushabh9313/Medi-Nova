@@ -69,6 +69,7 @@ interface RosterItem {
     queuePosition?: number;
     estimatedWindowStart?: string;
     estimatedWindowEnd?: string;
+    rescheduleRequestedAt?: string;
     status: string;
     patientId?: {
       _id: string;
@@ -116,6 +117,14 @@ interface PRCSStats {
   lowRisk: number;
   remindersSent: number;
   confirmed: number;
+}
+
+function PatientPhone({ phone }: { phone?: string | undefined }) {
+  return phone ? (
+    <Button asChild variant="outline" size="sm" className="mt-1">
+      <a href={`tel:${phone}`}><Phone />{phone}</a>
+    </Button>
+  ) : <span className="text-xs text-muted-foreground">Not recorded</span>;
 }
 
 function Page() {
@@ -313,7 +322,7 @@ function Page() {
           title="PRCS — Predictive Reminder & Follow-Up Roster"
           description="Fairness-constrained AI no-show risk engine and proactive patient confirmation outreach console."
         />
-        <div className="flex items-center gap-2.5">
+        <div className="grid gap-2.5 sm:flex sm:flex-wrap sm:items-center">
           <Button
             variant="outline"
             size="sm"
@@ -328,7 +337,7 @@ function Page() {
             size="sm"
             onClick={handleDispatchReminders}
             disabled={dispatching}
-            className="text-xs h-9 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-1.5 shadow-sm"
+            className="text-xs min-h-9 h-auto whitespace-normal py-2 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-1.5 shadow-sm"
           >
             {dispatching ? (
               <>
@@ -402,7 +411,7 @@ function Page() {
               {stats.remindersSent}
             </div>
             <span className="text-[11px] text-indigo-600/80 mt-0.5 block">
-              Via SMS & In-App notification
+              In-app reminders · SMS when configured
             </span>
           </CardContent>
         </Card>
@@ -423,8 +432,8 @@ function Page() {
       </div>
 
       {/* Filter Tabs & Search Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-        <div className="flex items-center gap-1.5 p-1 bg-muted/60 border border-border/80 rounded-xl w-fit">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <div className="flex max-w-full flex-wrap items-center gap-1.5 p-1 bg-muted/60 border border-border/80 rounded-xl">
           <Button
             type="button"
             variant={activeTab === "all" ? "default" : "ghost"}
@@ -507,7 +516,7 @@ function Page() {
                   {filteredRoster.map((item) => {
                     const appt = item.appointment;
                     const pred = item.prediction;
-                    const phone = appt.patientId?.userId?.phone || "Not recorded";
+                    const phone = appt.patientId?.userId?.phone;
                     const isUpdating = updatingId === appt._id;
 
                     const scorePercentage = Math.round((pred.riskScore || 0) * 100);
@@ -550,13 +559,7 @@ function Page() {
                           <div className="font-bold text-xs text-foreground">
                             {appt.patientId?.userId?.name || "Patient"}
                           </div>
-                          <a
-                            href={`tel:${phone}`}
-                            className="text-xs text-primary font-semibold hover:underline flex items-center gap-1 mt-0.5"
-                          >
-                            <Phone className="h-3 w-3" />
-                            {phone}
-                          </a>
+                          <PatientPhone phone={phone} />
                         </TableCell>
 
                         {/* Doctor */}
@@ -613,6 +616,9 @@ function Page() {
                             >
                               {appt.status}
                             </Badge>
+                            {appt.rescheduleRequestedAt && (
+                              <p className="text-sm font-semibold">Patient requested a new time by SMS</p>
+                            )}
                             {pred.callNotes && (
                               <p className="text-[10px] text-muted-foreground truncate max-w-[140px]" title={pred.callNotes}>
                                 📝 {pred.callNotes}
@@ -698,13 +704,7 @@ function Page() {
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-muted-foreground">Telephone:</span>
-                    <a
-                      href={`tel:${callModalItem.appointment.patientId?.userId?.phone}`}
-                      className="font-semibold text-primary hover:underline flex items-center gap-1"
-                    >
-                      <Phone className="h-3 w-3" />
-                      {callModalItem.appointment.patientId?.userId?.phone || "Not recorded"}
-                    </a>
+                    <PatientPhone phone={callModalItem.appointment.patientId?.userId?.phone} />
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-muted-foreground">Consultation Doctor:</span>

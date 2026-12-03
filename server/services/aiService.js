@@ -291,7 +291,7 @@ class AiService {
         body: JSON.stringify({
           patient_id: patientId ? String(patientId) : 'patient_anon',
           lead_time_days: Number(leadTimeDays) || 0,
-          day_of_week: Number(dayOfWeek) || 1,
+          day_of_week: Number(dayOfWeek ?? 1),
           past_no_show_count: Number(pastNoShowCount) || 0,
         }),
         signal: controller.signal,

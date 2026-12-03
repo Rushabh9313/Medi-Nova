@@ -25,10 +25,15 @@ const billSchema = new mongoose.Schema({
     required: true,
     unique: true,
   },
+  paidAt: Date,
+  recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   generatedAt: {
     type: Date,
     default: Date.now,
   },
 }, { timestamps: true });
+
+billSchema.index({ generatedAt: 1 });
+billSchema.index({ paymentStatus: 1, paidAt: 1, updatedAt: 1 });
 
 module.exports = mongoose.model('Bill', billSchema);

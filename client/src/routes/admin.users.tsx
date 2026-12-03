@@ -313,7 +313,7 @@ function AdminUsersPage() {
             <div>
               <CardTitle className="text-lg font-semibold">Active Administrative Roster</CardTitle>
               <CardDescription className="text-xs">
-                Each administrator logs in with their individual name and Admin ID. All shifts share the real-time operational data.
+                Each administrator logs in with their individual name and Admin ID. Reception workspaces show doctors whose schedules overlap the assigned shift.
               </CardDescription>
             </div>
             <div className="relative w-full sm:w-64">
@@ -389,6 +389,11 @@ function AdminUsersPage() {
                       </td>
                       <td className="px-6 py-4">
                         {shiftBadge(staff.shift)}
+                        {staff.status==="Inactive" ? <span className="block text-xs">Inactive</span> : !staff.isSuperAdmin && <Button type="button" variant="ghost" size="sm" onClick={async()=>{
+                          if(!window.confirm("Deactivate "+staff.name+" and end their staff access?"))return;
+                          try{await apiRequest("/api/auth/admins/"+staff.id+"/retire",{method:"PATCH"});await fetchStaff();toast.success("Reception account deactivated");}
+                          catch{toast.error("Could not deactivate reception account");}
+                        }}>Remove</Button>}
                       </td>
                       <td className="px-6 py-4">
                         {staff.mustChangePassword ? (

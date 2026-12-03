@@ -27,7 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (tokenStore.get()) {
       apiRequest<Record<string, unknown>>("/api/auth/me")
         .then((res) => {
-          const fresh = (res['user'] ?? res['data'] ?? res) as AuthUser;
+          const fresh = ((res['data'] as { user?: AuthUser })?.user ?? res['user'] ?? res) as AuthUser;
           if (fresh?.role) {
             userStore.set(fresh);
             setUser(fresh);

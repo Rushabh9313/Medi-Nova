@@ -1,4 +1,5 @@
 const { body, validationResult } = require('express-validator');
+const { hospitalMidnight } = require('../../services/hospitalDate');
 
 exports.registerValidation = [
   body('name')
@@ -29,8 +30,11 @@ exports.registerValidation = [
       if (req.body.role === 'Patient' && !value) {
         throw new Error('Date of birth is required for Patient');
       }
-      if (req.body.role === 'Patient' && value && isNaN(Date.parse(value))) {
-        throw new Error('Date of birth must be a valid date');
+      if (req.body.role === 'Patient') {
+        const birth = hospitalMidnight(value);
+        if (!Number.isFinite(+birth) || birth > hospitalMidnight(new Date())) {
+          throw new Error('Date of birth must be a valid date on or before today');
+        }
       }
       return true;
     }),
@@ -151,7 +155,7 @@ exports.handleValidationErrors = (req, res, next) => {
       success: false,
       message: 'Validation failed',
       errors: errors.array().map(err => ({
-        field: err.param,
+        field: err.path,
         message: err.msg,
       })),
     });

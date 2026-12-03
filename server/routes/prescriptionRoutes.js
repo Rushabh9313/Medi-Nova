@@ -11,7 +11,7 @@ router.get('/lab-tests', protect, prescriptionController.searchLabTests);
 router.get('/my', protect, authorize('Patient'), prescriptionController.getMyPrescriptions);
 
 // Doctor routes
-router.post('/', protect, authorize('Doctor', 'Admin'), prescriptionController.createPrescription);
+router.post('/', protect, authorize('Doctor'), prescriptionController.createPrescription);
 router.get('/doctor', protect, authorize('Doctor'), prescriptionController.getDoctorPrescriptions);
 
 // Appointment specific

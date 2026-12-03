@@ -1,3 +1,4 @@
+import { hospitalDate } from "@/lib/hospital-date";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff, HeartPulse, Loader2, Stethoscope } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -163,6 +164,11 @@ function RegisterPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (role === "Patient" && !form["dob"]) {
+      toast.error("Choose or type your date of birth.");
+      document.getElementById("dob")?.focus();
+      return;
+    }
     setSubmitting(true);
     try {
       const created = await register(buildPayload());
@@ -274,9 +280,10 @@ function RegisterPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field id="dob" label="Date of birth">
                   <DatePicker
+                    id="dob"
                     value={form['dob'] ?? ""}
                     onChange={(val) => set("dob")(val)}
-                    maxDate={new Date()}
+                    maxDate={hospitalDate()}
                     placeholder="Select date of birth..."
                     className="h-11 rounded-xl bg-background w-full"
                   />

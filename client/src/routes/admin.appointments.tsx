@@ -1,3 +1,4 @@
+import { hospitalDate } from "@/lib/hospital-date";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   ClipboardList,
@@ -19,7 +20,7 @@ import {
   ArrowUpRight,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { apiRequest } from "@/lib/api";
 import { PageHeader, EmptyState } from "@/components/shared/page";
@@ -97,7 +98,7 @@ interface Appointment {
 }
 
 function Page() {
-  const todayStr = useMemo(() => new Date().toISOString().split("T")[0], []);
+  const todayStr = useMemo(() => hospitalDate(), []);
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -112,7 +113,9 @@ function Page() {
   const [walkinModalOpen, setWalkinModalOpen] = useState(false);
   const [walkinDefaultType, setWalkinDefaultType] = useState<"Walkin" | "Emergency">("Walkin");
 
+  const latestRequest = useRef(0);
   const fetchAppointments = async () => {
+    const request = ++latestRequest.current;
     setLoading(true);
     try {
       let url = "/api/appointments/all";
@@ -123,13 +126,13 @@ function Page() {
       if (params.toString()) url += `?${params.toString()}`;
 
       const res = await apiRequest<{ success: boolean; data: Appointment[] }>(url);
-      if (res.success && res.data) {
+      if (request === latestRequest.current && res.success && res.data) {
         setAppointments(res.data);
       }
     } catch (err: any) {
       toast.error("Failed to load appointments: " + (err.message || "Server error"));
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   };
 
@@ -137,27 +140,18 @@ function Page() {
     fetchAppointments();
   }, [selectedDate, statusFilter, selectedDoctorId]);
 
-  // Extract list of all unique specialist doctors for the filter dropdown
-  const doctorOptions = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; dept: string }>();
-    appointments.forEach((a) => {
-      const doc = a.doctorId;
-      if (!doc) return;
-      const id = (doc as any)._id || (doc as any).id;
-      const name = doc.userId?.name;
-      const dept = doc.departmentId?.departmentName || doc.specialization;
-      if (id && name && !map.has(id)) {
-        map.set(id, { id, name, dept });
-      }
-    });
-    return Array.from(map.values());
-  }, [appointments]);
+  const [doctorOptions,setDoctorOptions] = useState<{id:string;name:string;dept:string}[]>([]);
+  useEffect(() => {
+    apiRequest<{data:{_id:string;userId:{name:string};departmentId?:{departmentName:string};specialization:string}[]}>("/api/doctors")
+      .then(res=>setDoctorOptions(res.data.map(d=>({id:d._id,name:d.userId.name,dept:d.departmentId?.departmentName || d.specialization}))))
+      .catch(()=>toast.error("Could not load your shift roster"));
+  }, []);
 
   const updateStatus = async (id: string, status: string, checkedIn?: boolean) => {
     setUpdatingId(id);
     try {
       const body: Record<string, any> = { status };
-      if (checkedIn !== undefined) body.checkedIn = checkedIn;
+      if (checkedIn !== undefined) body['checkedIn'] = checkedIn;
 
       const res = await apiRequest<{ success: boolean; message: string }>(
         `/api/appointments/${id}/status`,
@@ -365,9 +359,9 @@ function Page() {
 
       {/* Filter and Search Bar */}
       <Card className="p-4 border border-border/60 shadow-2xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+        <div className="grid grid-cols-1 gap-3 items-center sm:grid-cols-2 xl:grid-cols-12">
           {/* Search Input */}
-          <div className="sm:col-span-5 relative">
+          <div className="relative sm:col-span-2 xl:col-span-5">
             <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder="Search by patient, phone, symptoms, ticket #..."
@@ -378,14 +372,14 @@ function Page() {
           </div>
 
           {/* Doctor Filter Dropdown */}
-          <div className="sm:col-span-4 flex items-center gap-1.5">
+          <div className="min-w-0 xl:col-span-4 flex items-center gap-1.5">
             <Stethoscope className="h-4 w-4 text-primary shrink-0" />
             <Select value={selectedDoctorId} onValueChange={setSelectedDoctorId}>
-              <SelectTrigger className="w-full h-9 text-xs">
+              <SelectTrigger className="min-w-0 flex-1 h-9 text-xs [&>span]:truncate">
                 <SelectValue placeholder="All Specialist Rooms" />
               </SelectTrigger>
               <SelectContent className="max-h-60">
-                <SelectItem value="All" className="text-xs">All Specialist Rooms (Hospital-Wide)</SelectItem>
+                <SelectItem value="All" className="text-xs">All doctors on my shift</SelectItem>
                 {doctorOptions.map((doc) => (
                   <SelectItem key={doc.id} value={doc.id} className="text-xs">
                     {doc.name} ({doc.dept})
@@ -396,8 +390,8 @@ function Page() {
           </div>
 
           {/* Date Filter & Quick Today Pill */}
-          <div className="sm:col-span-3 flex items-center gap-2">
-            <div className="flex-1">
+          <div className="min-w-0 xl:col-span-3 flex items-center gap-2">
+            <div className="min-w-0 flex-1">
               <DatePicker
                 value={selectedDate}
                 onChange={(val) => setSelectedDate(val)}
@@ -528,6 +522,7 @@ function Page() {
                   {filteredList.map((appt) => {
                     const isUpdating = updatingId === appt._id;
                     const isCompleted = appt.status === "Completed";
+                    const canRecordMissed = ["Pending", "Confirmed", "NoResponse"].includes(appt.status) && new Date(appt.estimatedWindowEnd || appt.appointmentDate).getTime() <= Date.now();
                     const isCancelled = appt.status === "CancelledByPatient";
                     const isEmergency = appt.appointmentType === "Emergency" || appt.isEmergency;
 
@@ -599,7 +594,7 @@ function Page() {
                               className="block text-[10px] text-amber-500 font-medium mt-0.5"
                               title={appt.shiftReason || "Arrival window adjusted"}
                             >
-                              ⚠️ Shifted (+15m)
+                              ⚠️ Window updated
                             </span>
                           )}
                         </TableCell>
@@ -614,7 +609,8 @@ function Page() {
 
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                            {!isCompleted && !isCancelled && (
+                            {canRecordMissed && <Button size="sm" variant="outline" onClick={() => updateStatus(appt._id, "NoShow")}>Mark missed visit</Button>}
+                            {!isCompleted && !isCancelled && appt.status !== "NoShow" && (
                               <>
                                 {!isEmergency && (
                                   <Button

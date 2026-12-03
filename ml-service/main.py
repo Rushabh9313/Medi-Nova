@@ -1,4 +1,9 @@
 import re
+import json
+from pathlib import Path
+from train_noshow import features, probability
+
+MODEL = json.loads(Path(__file__).with_name('noshow_model.json').read_text(encoding='utf-8'))
 from fastapi import FastAPI
 from pydantic import BaseModel
 
@@ -198,11 +203,9 @@ def predict_triage(payload: TriagePayload):
 
 @app.post("/predict-noshow-risk")
 def predict_noshow_risk(payload: NoShowRiskPayload):
-    # Rule/statistical scoring: lead time + day of week + past no-show frequency
-    base_risk = 0.15
-    lead_time_factor = min(payload.lead_time_days * 0.03, 0.35)
-    history_factor = min(payload.past_no_show_count * 0.2, 0.4)
-    risk_score = round(min(base_risk + lead_time_factor + history_factor, 0.95), 2)
+    risk_score = round(probability(MODEL["weights"], features(
+        payload.lead_time_days, payload.day_of_week, payload.past_no_show_count
+    )), 3)
 
     return {
         "patient_id": payload.patient_id,

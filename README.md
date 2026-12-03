@@ -1,313 +1,124 @@
-# MediNova — AI-Powered Intelligent Hospital Management & Dynamic Queue System
+# MediNova
 
-[![React](https://img.shields.io/badge/Frontend-React%2019%20%2B%20Vite%20%2B%20Tailwind-61DAFB?logo=react&logoColor=black)](https://react.dev/)
-[![Node.js](https://img.shields.io/badge/Backend-Node.js%20%2B%20Express-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![FastAPI](https://img.shields.io/badge/ML%20Service-FastAPI%20%2B%20Python-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![MongoDB](https://img.shields.io/badge/Database-MongoDB%20Atlas-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+MediNova connects outpatient booking, reception check-in, consultation, prescriptions and billing through a single visit record. A patient can see when to arrive, a receptionist can see which doctors are working, and a manager can reconcile fees with payments.
 
-MediNova is a modern, full-stack hospital management and intelligent clinical workflow platform. Built with a MERN stack core and a dedicated Python FastAPI machine learning microservice, MediNova goes beyond static electronic health record (EHR) systems by addressing the three most critical operational bottlenecks in outpatient departments: **unstructured patient triage**, **appointment no-shows**, and **the false precision of rigid consultation time slots**.
+[Download the 48-page editable college report](MediNova_College_Project_Report.docx) · [View the sample financial PDF](output/pdf/MediNova-Financial-Sample.pdf) · [Follow the role-by-role walkthrough](MediNova_Project_Guide.md)
 
----
+## Features by role
 
-## Table of Contents
-1. [The Problems We Solve](#the-problems-we-solve)
-2. [Core Architecture](#core-architecture)
-3. [Key Modules & Features](#key-modules--features)
-4. [Tech Stack & Dependencies](#tech-stack--dependencies)
-5. [Prerequisites & Installation](#prerequisites--installation)
-6. [Environment Variables](#environment-variables)
-7. [Running the Application](#running-the-application)
-8. [Demo & Testing Accounts](#demo--testing-accounts)
-9. [How to Connect & Push to Your GitHub Account](#how-to-connect--push-to-your-github-account)
-10. [Design Philosophy](#design-philosophy)
+| Role | Main workflows |
+| --- | --- |
+| Patient | Register, get symptom-based department guidance, choose a doctor, preview the queue, book, confirm or cancel a visit, and view notifications, prescriptions, lab orders and follow-up advice. |
+| Doctor | Review the schedule and consultation queue, record a prescription with medicines and diagnostic orders, and preview or apply leave. |
+| Reception / sub-admin | Work with doctors on overlapping shifts, issue walk-in and emergency tokens, check patients in, log follow-up calls, record payments and export daily operations. |
+| Super admin | Review daily and monthly financial reports, inspect bills and activity logs, view doctors by department, create reception accounts, and retire staff. |
 
----
+Completing a consultation issues a bill at the doctor's fee. Reception records the amount received, payment method and recording user. Reports group charges by invoice date and collections by payment date in India time. Cash, Card, UPI and Insurance have consistent colours in the dashboard and PDF. The application records payments received by the clinic.
 
-## The Problems We Solve
+## Architecture and tech stack
 
-1. **Patients Don't Know Which Doctor to See or How Urgent Their Symptoms Are**
-   - *Traditional approach*: Receptionists or patients guess specialties, causing misdirected referrals and delayed emergency care.
-   - *MediNova Solution*: **AI Symptom Triage** analyzes plain-text patient complaints in real time, recommends the appropriate clinical department, suggests specialist doctors, and assigns an evidence-based triage urgency level (`Low`, `Medium`, `High`, `Critical`).
-2. **Fixed 15-Minute Slot Schedules Create Severe Clinic Delays**
-   - *Traditional approach*: Static appointment slots ignore variable consultation lengths, resulting in overcrowded waiting rooms and patient frustration.
-   - *MediNova Solution*: **Dynamic Queue Arrival Windows** continuously calculate personalized arrival windows (e.g. `10:15 AM - 10:35 AM`) based on real-time doctor pacing, active queue depth, and historical consultation durations.
-3. **No-Shows Waste Valuable Specialist Hours**
-   - *Traditional approach*: Clinics react on the morning of visits or overbook aggressively, penalizing patients who do arrive.
-   - *MediNova Solution*: **PRCS (Predictive Reminder & Confirmation System)** pairs automated $T-2$ day and Day-Of reminder notifications with a scikit-learn **No-Show Risk Model**. High-risk appointments are surfaced to an administrative outreach roster for human-in-the-loop confirmation.
+| Component | Technologies | Responsibility |
+| --- | --- | --- |
+| [Frontend](client) | React 19, TypeScript, TanStack Start and Router, Vite, Tailwind CSS, Radix UI, Recharts, jsPDF and AutoTable | Role-specific screens, responsive forms, charts and PDF downloads |
+| [API](server) | Node.js, Express 4, Mongoose 8, JWT, bcryptjs, express-validator and node-cron | Authentication, permissions, queue updates, leave, prescriptions, billing, audit and reminders |
+| [Prediction service](ml-service) | Python, FastAPI, Pydantic and Uvicorn | Rule-based symptom routing and a bundled logistic-regression no-show model |
+| Database | MongoDB Community or Atlas | Accounts, clinic activity, patient visits and financial records |
+| Optional messaging | Twilio or MSG91 | Booking confirmations, pre-visit reminders and doctor-leave cancellations |
 
----
+The browser calls Express. Express reads and writes MongoDB and calls FastAPI for predictions. The Node service has fallback rules when Python is unavailable. The no-show score helps reception prioritise follow-up calls. Clinical queue priority is managed independently.
 
-## Core Architecture
+## Install on a new computer
 
-```mermaid
-graph TD
-    subgraph Client ["Client Layer (Vite + React 19)"]
-        UI[Patient, Doctor & Admin Portals<br/>Radix UI + Tailwind CSS]
-    end
+The commands below use PowerShell in VS Code. Install **Git**, **Node.js 22.13 or later on the 22.x line with npm**, and **Python 3.12**. Start MongoDB locally or prepare an Atlas connection string, database user and network access. VS Code extensions are optional.
 
-    subgraph Backend ["Backend API (Node.js + Express)"]
-        API[Express REST API Gateway<br/>Port 5000]
-        Auth[JWT & Bcrypt Authentication]
-        QueueEngine[Dynamic Queue & Arrival Calculator]
-        ActivitySvc[Cross-Role Real-Time Activity Log]
-        PRCS[PRCS Automated Reminder Engine]
-    end
+### 1. Clone and install the libraries
 
-    subgraph MLService ["AI/ML Microservice (FastAPI + Python)"]
-        FastAPIApp[FastAPI Microservice<br/>Port 8000]
-        TriageModel[NLP Clinical Symptom Classifier]
-        NoShowModel[Scikit-Learn No-Show Risk Predictor]
-    end
-
-    subgraph Database ["Persistence Layer"]
-        MongoDB[(MongoDB Atlas Cloud DB)]
-    end
-
-    UI -->|HTTP / REST / JSON| API
-    API --> Auth
-    API --> QueueEngine
-    API --> ActivitySvc
-    API --> PRCS
-    API -->|Mongoose ODM| MongoDB
-    API -->|Internal HTTP Proxy| FastAPIApp
-    FastAPIApp --> TriageModel
-    FastAPIApp --> NoShowModel
-```
-
-The AI/ML capabilities are isolated in a dedicated Python microservice rather than embedded inside Node.js, ensuring high performance, clean model separation, and rapid statistical inference with scikit-learn.
-
----
-
-## Key Modules & Features
-
-### 1. AI Symptom Triage & Intelligent Recommendation
-- Patients describe symptoms in natural language (e.g., *"severe chest pressure and sweating"*).
-- Microservice classifies symptoms into medical specialties (Cardiology, Neurology, Orthopedics, Dermatology, ENT, Pediatrics, General Medicine).
-- Flags clinical red flags (chest pain, shortness of breath, sudden numbness) as `Critical` / `High` urgency.
-- Suggests available specialist doctors with live fee and shift transparency.
-
-### 2. Dynamic Queue & Arrival Window Estimator
-- Tokens are sequentially generated with custom prefixes (`A-01` booked, `WLK-01` walk-in, `EMG-01` emergency).
-- Patients receive an **estimated arrival window** rather than a rigid slot.
-- Live wait estimation updates automatically as doctors mark patients "In Consultation" or "Completed".
-
-### 3. Emergency & Walk-in OPD Intake
-- **Walk-in arrivals**: Front-desk receptionist issues immediate tokens appended after scheduled bookings.
-- **Emergency arrivals**: Priority queue insertion places critical patients at the front of the uncompleted queue without interrupting ongoing consultations.
-- **Dynamic Queue Shifting**: Automatically recalculates downstream arrival windows (+15 mins) and displays reassuring clinical banners.
-
-### 4. PRCS (Predictive Reminder & Confirmation System)
-- Automated reminder engine scans visits within 48 hours and simulates SMS / In-App reminder delivery.
-- **1-Click Patient Confirmation**: Patients confirm attendance directly in their portal.
-- **High-Risk Call List**: Unconfirmed appointments are scored for no-show risk (0.0 to 1.0) and populated in the receptionist call console with caller notes and outcome logging.
-
-### 5. Doctor Smart Schedule Calendar
-- Custom popover calendar built with Radix UI and Tailwind CSS.
-- Automatically marks dates with active bookings in **emerald green** with patient count pills (e.g. `2 pts`), allowing doctors to review monthly schedule density at a glance.
-
-### 6. Doctor Leave Management & Impact Automation
-- Doctors or admins schedule single-day or multi-day leaves with instant conflict preview.
-- Automatically flags overlapping appointments as `CancelledDueToDoctorLeave` and sends rescheduling alerts to patients.
-- **Extended Leave Notice**: Displays advance warning notices for extended leaves ($\ge 7$ days) and guards the booking engine from accepting appointments on leave dates.
-
-### 7. Digital Prescriptions & Diagnostic Lab Reports
-- Doctors compose prescriptions with a live catalog of **50+ medications** (form, dosage, frequency, food timing).
-- Orders **30+ diagnostic investigations** across Hematology, Biochemistry, Radiology, and Cardiology.
-- Patients access their official prescriptions and lab investigation orders from their Medical History tab.
-
-### 8. Real-Time Hospital Activity Log & Audit Trail
-- Dedicated administrative stream logging clinical, queue, leave, PRCS, and authentication events.
-- Filterable by Actor (`Admin`, `Doctor`, `Patient`, `System`) and Category (`Clinical`, `Queue`, `PRCS`, `Leave`, `Administrative`).
-
----
-
-## Tech Stack & Dependencies
-
-### Frontend (`/client`)
-- **Framework**: React 19, Vite, TypeScript
-- **Routing**: TanStack Router (`@tanstack/react-router`)
-- **Styling**: Tailwind CSS, CSS Modules
-- **UI Primitives**: Radix UI (`@radix-ui/react-dialog`, `@radix-ui/react-select`, `@radix-ui/react-popover`, `@radix-ui/react-label`)
-- **Icons**: Lucide React
-- **Notifications**: Sonner
-- **Calendar & Dates**: `react-day-picker`, `date-fns`
-
-### Backend (`/server`)
-- **Runtime**: Node.js (v18+)
-- **Web Framework**: Express.js
-- **Database**: MongoDB Atlas with Mongoose ODM
-- **Authentication**: JSON Web Tokens (`jsonwebtoken`), `bcryptjs`
-- **Security & Utilities**: `cors`, `express-rate-limit`, `express-validator`, `dotenv`
-
-### ML Microservice (`/ml-service`)
-- **Runtime**: Python 3.10+
-- **Framework**: FastAPI, Uvicorn
-- **Machine Learning**: scikit-learn, NumPy, Pandas
-- **Data Validation**: Pydantic
-
----
-
-## Prerequisites & Installation
-
-### 1. Prerequisites
-- [Node.js](https://nodejs.org/) (v18.0.0 or higher)
-- [Python](https://www.python.org/) (v3.10 or higher)
-- [Git](https://git-scm.com/)
-- A free [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) database cluster (or local MongoDB)
-
----
-
-### 2. Clone the Repository
-```bash
+```powershell
 git clone https://github.com/shivam-shukla11/mediNova.git
 cd mediNova
+npm --prefix server ci
+npm --prefix client ci
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r .\ml-service\requirements.txt
 ```
 
----
+The npm commands install dependencies from each package lock. The Python requirements install the service dependencies. The attendance model is included. On macOS or Linux, use `python3.12 -m venv .venv` and `.venv/bin/python` for the corresponding Python commands.
 
-### 3. Install Backend Dependencies
-```bash
-cd server
-npm install
-cd ..
+### 2. Configure the API
+
+On a fresh clone, copy the template and generate a signing secret.
+
+```powershell
+Copy-Item server/.env.example server/.env
+node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
 ```
 
----
+Edit the private `server/.env` before starting the application.
 
-### 4. Install Frontend Dependencies
-```bash
-cd client
-npm install
-cd ..
+| Setting | Local value |
+| --- | --- |
+| `MONGO_URI` | The template uses `mongodb://127.0.0.1:27017/medinova`. For Atlas, use your own connection string with a database name. |
+| `JWT_SECRET` | Paste the generated string. |
+| `ADMIN_EMAIL`, `ADMIN_ID`, `ADMIN_PASSWORD` | Choose your super-admin email, staff ID and private password before the first admin sign-in on a fresh database. |
+| `PORT`, `CLIENT_URL` | Use `5000` and `http://localhost:8080` with the commands below. |
+| `ML_SERVICE_URL` | Use `http://127.0.0.1:8000`. |
+| `SMS_PROVIDER` | Use `none` for local in-app notifications. |
+
+The browser defaults to `http://localhost:5000` for the API. To point it elsewhere, set `VITE_API_URL` in a private `client/.env` and restart the frontend. Database and SMS credentials belong in the server environment.
+
+### 3. Start all three services
+
+Open three terminals **at the repository root**. Run one command in each and keep them open.
+
+| Terminal | Command | Check |
+| --- | --- | --- |
+| Python service | `.\.venv\Scripts\python.exe -m uvicorn main:app --app-dir ml-service --host 127.0.0.1 --port 8000` | [Service status](http://127.0.0.1:8000/) or [interactive API docs](http://127.0.0.1:8000/docs) |
+| API server | `npm --prefix server run dev` | [API status](http://localhost:5000/) returns a MediNova status message after MongoDB connects. |
+| Frontend | `npm --prefix client run dev -- --port 8080` | [Open MediNova](http://localhost:8080/) |
+
+The API seeds missing departments and demo clinicians at startup. Accounts and appointments belong to the database selected by your URI.
+
+## Demonstrate one visit
+
+1. Sign in as the **super admin** with your configured email, password and staff ID. Open **Staff accounts**, create a receptionist whose shift overlaps the demo doctor, and save the generated login privately. The receptionist replaces the temporary password at first sign-in.
+2. Register a **doctor** with a department, fee and shift, and register a fictional **patient**. For simultaneous roles, use separate browser profiles. Tabs in the same profile share a sign-in.
+3. As the patient, book an available doctor and inspect the token and estimated arrival window. As reception, select that date and doctor and check in the patient.
+4. As the assigned doctor, enter a demonstration diagnosis and issue the prescription. As the patient, open the prescription and lab orders in medical history.
+5. As reception, open **Billing**, find the consultation by patient or doctor and record payment. As super admin, open **Financial reports**, select the payment period and export the PDF. Use a second future visit to demonstrate the effect of doctor leave.
+
+## Optional SMS and shared demo
+
+**SMS.** The [environment template](server/.env.example) lists the available settings. For Twilio, choose `SMS_PROVIDER=twilio`, supply the account SID and eligible sender, and configure account-token or API-key authentication. The Console trial route supports `TWILIO_TRIAL_RECIPIENT=auto` with verified recipients and predefined text. For inbound replies, register the same HTTPS webhook URL in Twilio and `TWILIO_REPLY_WEBHOOK_URL`, and configure the account auth token for signature checks. For MSG91, choose `SMS_PROVIDER=msg91` and supply the auth key and approved reminder, booking and cancellation template IDs. Restart Express after changes. The app records provider acceptance separately from handset delivery.
+
+**Demo from another laptop.** The isolated host creates a new synthetic database and random patient, doctor and super-admin credentials each time it starts. Its MongoDB user needs permission to create that database. With the setup above complete, run these commands from the repository root.
+
+```powershell
+npm --prefix client run build:demo
+node server/demo-host.cjs
 ```
 
----
+Open the [local isolated demo](http://127.0.0.1:8125/). The host prints the path to its private role file. Create a receptionist from the super-admin account to demonstrate payment recording. External SMS is disabled in this mode. To share the demo, run `ngrok http http://127.0.0.1:8125 --inspect=false` with an authenticated ngrok agent in another terminal. Share its HTTPS forwarding URL and keep the host laptop awake.
 
-### 5. Install Python ML Microservice Dependencies
-```bash
-cd ml-service
-python -m venv .venv
+## Tests and production build
 
-# On Windows (PowerShell):
-.venv\Scripts\Activate.ps1
-# On Linux / macOS:
-# source .venv/bin/activate
-
-pip install -r requirements.txt
-cd ..
+```powershell
+Push-Location server
+node --test tests/sms.test.js tests/phase1.integration.js
+Pop-Location
+Push-Location client
+npx tsc --noEmit
+npm run build
+Pop-Location
 ```
 
-*(If `requirements.txt` is not yet created, install directly: `pip install fastapi uvicorn scikit-learn numpy pandas pydantic`)*
+The integration suite creates and cleans up a uniquely named test database. Use a MongoDB account with permission to create and drop it. SMS tests use controlled provider responses. The sample financial PDF uses illustrative data.
 
----
+## Troubleshooting
 
-## Environment Variables
-
-Create a `.env` file inside the `server/` directory:
-
-```env
-# server/.env
-PORT=5000
-MONGO_URI=your_mongodb_connection_string_here
-JWT_SECRET=your_jwt_secret_key_here
-CLIENT_URL=http://localhost:8080
-```
-
-> [!TIP]
-> A template file is provided at `server/.env.example`.
-
----
-
-## Running the Application
-
-To run the full MediNova system locally, open three separate terminal windows:
-
-### Terminal 1: Python ML Microservice
-```bash
-cd ml-service
-python -m uvicorn main:app --port 8000 --reload
-```
-*API will run at:* `http://127.0.0.1:8000`
-
-### Terminal 2: Node.js Express Backend
-```bash
-cd server
-node index.js
-```
-*API will run at:* `http://localhost:5000`
-
-### Terminal 3: Vite React Frontend
-```bash
-cd client
-npm run dev -- --port 8080
-```
-*Web App will open at:* `http://localhost:8080`
-
----
-
-## Demo & Testing Accounts
-
-MediNova includes pre-configured testing accounts:
-
-| Role | Username / Email | Password | Access Details |
-|---|---|---|---|
-| **Hospital Administrator** | `admin@medinova.com` *(or ID: `ADM_001`)* | `admin123` | Hospital overview, global appointments, emergency intake desk, staff roster, PRCS call console, activity audit stream |
-| **Specialist Doctor** | `raj@mail.com` | `password123` | Dr. Raj Sharma — OPD consultation queue, smart schedule calendar, prescription composer, leave management |
-| **Registered Patient** | `aarav.sharma.test@medinova.com` | `password123` | Aarav Sharma — AI symptom triage, appointment booking, arrival windows, digital prescriptions & lab history |
-
----
-
-## How to Connect & Push to Your GitHub Account
-
-Your local repository is already configured with your remote:
-`origin: https://github.com/shivam-shukla11/mediNova.git`
-
-Follow these steps in your terminal to commit and push all code:
-
-### Step 1: Check Current Git Status
-```bash
-git status
-```
-
-### Step 2: Stage All Changes
-```bash
-git add .
-```
-
-### Step 3: Commit All Completed Features
-```bash
-git commit -m "feat: complete MediNova clinical platform with AI triage, PRCS, digital prescriptions, and UI refinements"
-```
-
-### Step 4: Ensure Main Branch
-```bash
-git branch -M main
-```
-
-### Step 5: Push to GitHub
-```bash
-git push -u origin main
-```
-
-> [!NOTE]
-> If prompted for authentication by GitHub:
-> 1. **Username**: Enter your GitHub username (`shivam-shukla11`).
-> 2. **Password**: Use a **GitHub Personal Access Token (Classic or Fine-grained)** with `repo` permissions (GitHub no longer accepts account passwords for command-line git push).
-> 
-> *To generate a token on GitHub*: Go to **Settings** $\rightarrow$ **Developer Settings** $\rightarrow$ **Personal Access Tokens** $\rightarrow$ **Generate New Token (classic)** $\rightarrow$ check `repo` scope $\rightarrow$ Copy the token.
-
----
-
-## Design Philosophy
-
-MediNova adheres to a core clinical principle: **Predictive models inform human decision-makers; they never compromise patient fairness.**
-- The **No-Show Risk Model** surfaces scores strictly to hospital administrative staff as an outreach prioritization tool.
-- It **never** alters patient queue positions, displaces confirmed visits, or triggers algorithmic cancellations.
-- **Emergency intakes** prioritize patients based on immediate observed vitals and urgency, dynamically adjusting the schedule with complete transparency for all waiting patients.
-
----
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
+| Symptom | First check |
+| --- | --- |
+| API cannot start | Check MongoDB is running or Atlas permits your connection. Confirm the database name and credentials in `server/.env`. |
+| UI opens but requests fail | Test the API status URL. Match the browser's origin to `CLIENT_URL` and restart Express after edits. |
+| Doctor missing from reception's list | Check the doctor's active status, shift overlap and leave for the selected date. |
+| Report shows zero collections | Check the payment date, selected period and the signed-in user's scope. |
+| SMS is missing | Check the in-app notice, provider configuration, recipient eligibility and provider message status. |

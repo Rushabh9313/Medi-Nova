@@ -1,6 +1,7 @@
+const { doctorScope } = require('../services/doctorRoster');
 const Appointment = require('../models/Appointment');
 const NoShowPrediction = require('../models/NoShowPrediction');
-const Notification = require('../models/Notification');
+const { dispatch } = require('../services/reminderService');
 const Patient = require('../models/Patient');
 const aiService = require('../services/aiService');
 const activityService = require('../services/activityService');
@@ -20,10 +21,15 @@ exports.getFollowUpRoster = async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
+    const cutoff = new Date(Date.now() - Number(process.env.PRCS_RESPONSE_HOURS || 4) * 3600000);
+    const eligible = await NoShowPrediction.distinct('appointmentId', {
+      'remindersDispatched.sentAt': { $lte: cutoff }, confirmationStatus: 'NoResponse',
+    });
     const appointments = await Appointment.find({
+      ...await doctorScope(req.user), appointmentDate: { $gte: today },
       $or: [
-        { appointmentDate: { $gte: today } },
-        { status: { $in: ['Pending', 'NoResponse'] } },
+        { _id: { $in: eligible }, status: { $in: ['Pending', 'NoResponse'] } },
+        { rescheduleRequestedAt: { $ne: null }, status: { $in: ['Pending', 'NoResponse', 'Confirmed'] } },
       ],
     })
       .populate({
@@ -64,10 +70,12 @@ exports.getFollowUpRoster = async (req, res) => {
       const pastNoShowCount = await Appointment.countDocuments({
         patientId: appt.patientId._id,
         _id: { $ne: appt._id },
-        status: 'NoResponse',
+        appointmentDate: { $lt: today },
+        status: 'NoShow',
       });
 
-      if (!prediction) {
+      if (!prediction) continue;
+      if (prediction.riskScore == null || !prediction.scoredAt) {
         // Compute predictive no-show risk score via Python microservice / local statistical model
         const aiRisk = await aiService.predictNoShowRisk({
           patientId: appt.patientId._id,
@@ -76,14 +84,9 @@ exports.getFollowUpRoster = async (req, res) => {
           pastNoShowCount,
         });
 
-        prediction = new NoShowPrediction({
-          appointmentId: appt._id,
-          patientId: appt.patientId._id,
-          riskScore: aiRisk.riskScore,
-          riskTier: aiRisk.riskTier,
-          confirmationStatus: appt.status === 'Confirmed' ? 'Confirmed' : 'NoResponse',
-          remindersDispatched: [],
-        });
+        prediction.scoredAt = new Date();
+        prediction.riskScore = aiRisk.riskScore;
+        prediction.riskTier = aiRisk.riskTier;
         await prediction.save();
       }
 
@@ -135,113 +138,8 @@ exports.getFollowUpRoster = async (req, res) => {
 // 2. Dispatch Automated Reminders (T-2 Days and Day-Of) & Re-evaluate Risk
 exports.dispatchReminders = async (req, res) => {
   try {
-    const now = new Date();
-    const twoDaysLater = new Date(now.getTime() + 48 * 60 * 60 * 1000);
-    twoDaysLater.setHours(23, 59, 59, 999);
-
-    // Find appointments from now up to 2 days ahead that are not completed/cancelled
-    const upcoming = await Appointment.find({
-      appointmentDate: { $gte: new Date(now.getTime() - 12 * 60 * 60 * 1000), $lte: twoDaysLater },
-      status: { $in: ['Pending', 'NoResponse', 'Confirmed'] },
-    })
-      .populate({
-        path: 'patientId',
-        populate: { path: 'userId', select: 'name email phone' },
-      })
-      .populate({
-        path: 'doctorId',
-        populate: { path: 'userId', select: 'name' },
-      });
-
-    let dispatchedCount = 0;
-    const dispatchedDetails = [];
-
-    for (const appt of upcoming) {
-      if (!appt.patientId || !appt.patientId.userId) continue;
-
-      const apptDate = new Date(appt.appointmentDate);
-      const hoursUntil = (apptDate.getTime() - now.getTime()) / (1000 * 60 * 60);
-
-      let stage = 'T-2 Days';
-      if (hoursUntil <= 24) {
-        stage = 'Day-Of';
-      }
-
-      let prediction = await NoShowPrediction.findOne({ appointmentId: appt._id });
-      if (!prediction) {
-        const leadTimeDays = Math.max(0, Math.round(hoursUntil / 24));
-        const aiRisk = await aiService.predictNoShowRisk({
-          patientId: appt.patientId._id,
-          leadTimeDays,
-          dayOfWeek: apptDate.getDay(),
-          pastNoShowCount: 0,
-        });
-
-        prediction = new NoShowPrediction({
-          appointmentId: appt._id,
-          patientId: appt.patientId._id,
-          riskScore: aiRisk.riskScore,
-          riskTier: aiRisk.riskTier,
-          remindersDispatched: [],
-        });
-      }
-
-      // Check if this specific stage was already dispatched
-      const alreadySent = prediction.remindersDispatched.some((r) => r.stage === stage);
-      if (!alreadySent) {
-        prediction.remindersDispatched.push({
-          stage,
-          sentAt: new Date(),
-          channel: 'SMS + In-App Notification',
-        });
-        prediction.reminderSent = true;
-        await prediction.save();
-
-        // Create In-App Notification simulation
-        const patientName = appt.patientId.userId.name;
-        const doctorName = appt.doctorId?.userId?.name || 'Specialist';
-        const formattedDate = apptDate.toLocaleDateString('en-US', {
-          weekday: 'short',
-          month: 'short',
-          day: 'numeric',
-        });
-
-        await Notification.create({
-          recipientId: appt.patientId.userId._id,
-          title: `Appointment Reminder (${stage})`,
-          message: `Hello ${patientName}, this is a reminder for your consultation with Dr. ${doctorName} on ${formattedDate}. Please verify your attendance in the patient portal.`,
-          type: 'PRCSReminder',
-          relatedAppointmentId: appt._id,
-          actionUrl: '/patient/appointments',
-        });
-
-        dispatchedCount++;
-        dispatchedDetails.push({
-          patient: patientName,
-          stage,
-          riskTier: prediction.riskTier,
-          appointmentDate: appt.appointmentDate,
-        });
-      }
-    }
-
-    activityService.logActivity({
-      userId: req.user?._id,
-      userName: req.user?.name || 'PRCS Engine',
-      userRole: req.user?.role || 'Admin',
-      action: 'PRCS_REMINDER_DISPATCHED',
-      category: 'PRCS',
-      description: `PRCS reminder engine executed: ${dispatchedCount} automated notifications sent for upcoming consultations.`,
-      metadata: { dispatchedCount, details: dispatchedDetails },
-      req,
-    });
-
-    res.json({
-      success: true,
-      message: `PRCS reminder engine executed: ${dispatchedCount} reminders dispatched across upcoming visits.`,
-      dispatchedCount,
-      details: dispatchedDetails,
-    });
+    const dispatchedCount = await dispatch(new Date(), await doctorScope(req.user));
+    res.json({ success: true, message: 'Reminder run complete', dispatchedCount, data: { dispatchedCount } });
   } catch (error) {
     console.error('Error in dispatchReminders:', error);
     res.status(500).json({
@@ -264,7 +162,7 @@ exports.recordCallOutcome = async (req, res) => {
       });
     }
 
-    const appointment = await Appointment.findById(appointmentId);
+    const appointment = await Appointment.findOne({_id:appointmentId, ...await doctorScope(req.user)});
     if (!appointment) {
       return res.status(404).json({
         success: false,
@@ -280,15 +178,20 @@ exports.recordCallOutcome = async (req, res) => {
       });
     }
 
+    if (!['Pending','NoResponse','Confirmed'].includes(appointment.status)) {
+      return res.status(409).json({ success: false, message: 'Follow-up is closed for this visit', data: null });
+    }
     prediction.callOutcome = outcome;
     prediction.callNotes = notes || '';
     prediction.calledBy = req.user?._id;
     prediction.calledAt = new Date();
 
     if (outcome === 'Confirmed') {
+      appointment.rescheduleRequestedAt = undefined;
       prediction.confirmationStatus = 'Confirmed';
       appointment.status = 'Confirmed';
     } else if (outcome === 'Cancelled') {
+      appointment.rescheduleRequestedAt = undefined;
       prediction.confirmationStatus = 'Cancelled';
       appointment.status = 'CancelledByAdmin';
       appointment.cancellationReason = notes || 'Cancelled following PRCS follow-up call';
@@ -335,7 +238,7 @@ exports.patientSelfConfirm = async (req, res) => {
   try {
     const { appointmentId } = req.params;
 
-    const appointment = await Appointment.findById(appointmentId);
+    const appointment = await Appointment.findOne({_id:appointmentId, ...await doctorScope(req.user)});
     if (!appointment) {
       return res.status(404).json({
         success: false,
@@ -344,7 +247,7 @@ exports.patientSelfConfirm = async (req, res) => {
     }
 
     // If patient is confirming, verify ownership
-    if (req.user?.role === 'patient') {
+    if (req.user?.role === 'Patient') {
       const patient = await Patient.findOne({ userId: req.user._id });
       if (!patient || String(appointment.patientId) !== String(patient._id)) {
         return res.status(403).json({
@@ -354,6 +257,9 @@ exports.patientSelfConfirm = async (req, res) => {
       }
     }
 
+    if (!['Pending', 'NoResponse', 'Confirmed'].includes(appointment.status)) {
+      return res.status(409).json({ success: false, message: 'This visit can no longer be confirmed', data: null });
+    }
     appointment.status = 'Confirmed';
     await appointment.save();
 

@@ -1,3 +1,5 @@
+const { hospitalDateKey, hospitalDayRange, hospitalMidnight } = require('../services/hospitalDate');
+const { doctorScope, isReception, availableDoctor } = require('../services/doctorRoster');
 const Appointment = require('../models/Appointment');
 const Patient = require('../models/Patient');
 const Doctor = require('../models/Doctor');
@@ -5,117 +7,17 @@ const DoctorLeave = require('../models/DoctorLeave');
 const User = require('../models/User');
 const bcrypt = require('bcryptjs');
 const activityService = require('../services/activityService');
+const { notifyBooking } = require('../services/reminderService');
 
 const sanitize = (str) => {
   if (typeof str !== 'string') return str;
   return str.trim().replace(/[<>]/g, '');
 };
 
-function parseShiftStart(shiftStartStr) {
-  if (!shiftStartStr) return { hours: 9, minutes: 0 };
-  const clean = shiftStartStr.toString().trim();
-  if (clean.includes(':')) {
-    const parts = clean.split(':');
-    return {
-      hours: parseInt(parts[0], 10) || 9,
-      minutes: parseInt(parts[1], 10) || 0,
-    };
-  }
-  const hours = parseInt(clean, 10);
-  return {
-    hours: isNaN(hours) ? 9 : hours,
-    minutes: 0,
-  };
-}
+const { activeStatuses, calculateEstimatedWindow } = require('../services/queueService');
 
-function calculateEstimatedWindow(targetDate, shiftStartStr, avgMinutes, queuePosition) {
-  const { hours, minutes } = parseShiftStart(shiftStartStr);
-  const duration = typeof avgMinutes === 'number' && avgMinutes > 0 ? avgMinutes : 15;
-  const offsetMinutes = Math.max(0, queuePosition - 1) * duration;
-
-  const windowStart = new Date(targetDate);
-  windowStart.setHours(hours, minutes + offsetMinutes, 0, 0);
-
-  const windowEnd = new Date(windowStart.getTime() + duration * 60 * 1000);
-
-  return { windowStart, windowEnd, avgMinutes: duration };
-}
-
-// Recalculates and shifts queue when an emergency appointment is inserted or escalated
-async function shiftQueueForEmergency(doctorId, targetDate, emergencyAppointmentId) {
-  const doctor = await Doctor.findById(doctorId);
-  if (!doctor) return;
-
-  const startOfDay = new Date(targetDate);
-  startOfDay.setHours(0, 0, 0, 0);
-  const endOfDay = new Date(targetDate);
-  endOfDay.setHours(23, 59, 59, 999);
-
-  const allActive = await Appointment.find({
-    doctorId,
-    appointmentDate: { $gte: startOfDay, $lte: endOfDay },
-    status: { $ne: 'CancelledByPatient' },
-  }).sort({ queuePosition: 1, createdAt: 1 });
-
-  const completed = allActive.filter((a) => a.status === 'Completed');
-  const checkedIn = allActive.filter(
-    (a) => a.status === 'CheckedIn' && !a._id.equals(emergencyAppointmentId)
-  );
-  const emergencyAppts = allActive.filter(
-    (a) =>
-      (a.appointmentType === 'Emergency' || a.isEmergency || a._id.equals(emergencyAppointmentId)) &&
-      a.status !== 'Completed' &&
-      a.status !== 'CheckedIn'
-  );
-  const regularAppts = allActive.filter(
-    (a) =>
-      a.appointmentType !== 'Emergency' &&
-      !a.isEmergency &&
-      !a._id.equals(emergencyAppointmentId) &&
-      a.status !== 'Completed' &&
-      a.status !== 'CheckedIn'
-  );
-
-  // Reorder uncompleted appointments:
-  // 1. Any currently CheckedIn patients stay in consultation slot
-  // 2. All Emergency patients (including the newly inserted emergency)
-  // 3. Regular and Walk-in patients (preserving sequential order)
-  const orderedUncompleted = [...checkedIn, ...emergencyAppts, ...regularAppts];
-
-  const baseOffset = completed.length;
-  for (let i = 0; i < orderedUncompleted.length; i++) {
-    const appt = orderedUncompleted[i];
-    const newPos = baseOffset + i + 1;
-    const oldPos = appt.queuePosition;
-
-    const { windowStart, windowEnd } = calculateEstimatedWindow(
-      startOfDay,
-      doctor.shiftStart,
-      doctor.avgConsultationTime,
-      newPos
-    );
-
-    const isShifted = oldPos !== undefined && oldPos !== null && oldPos < newPos;
-
-    appt.queuePosition = newPos;
-    appt.estimatedWindowStart = windowStart;
-    appt.estimatedWindowEnd = windowEnd;
-
-    if (isShifted) {
-      appt.queueShifted = true;
-      appt.shiftReason = 'Arrival window adjusted (+15m) due to urgent emergency clinical intake';
-    }
-
-    if (appt._id.equals(emergencyAppointmentId)) {
-      appt.isEmergency = true;
-      appt.appointmentType = 'Emergency';
-      if (!appt.walkinTicketNumber) {
-        appt.walkinTicketNumber = `EMG-${newPos < 10 ? '0' + newPos : newPos}`;
-      }
-    }
-
-    await appt.save();
-  }
+async function canManageDoctor(user, doctorId) {
+  return user.role === 'Admin' ? availableDoctor(user, doctorId) : Boolean(await Doctor.exists({ _id: doctorId, userId: user._id }));
 }
 
 // GET /api/appointments/queue-preview?doctorId=...&date=...
@@ -131,8 +33,8 @@ exports.getQueuePreview = async (req, res) => {
       });
     }
 
-    const doctor = await Doctor.findById(doctorId).populate('userId', 'name');
-    if (!doctor) {
+    const doctor = await Doctor.findById(doctorId).populate('userId', 'name status');
+    if (!doctor || doctor.userId?.status === "Inactive") {
       return res.status(404).json({
         success: false,
         message: 'Doctor not found',
@@ -140,6 +42,7 @@ exports.getQueuePreview = async (req, res) => {
       });
     }
 
+    if (isReception(req.user) && !(await availableDoctor(req.user,doctorId))) return res.status(403).json({message:'Doctor outside your shift'});
     const targetDate = new Date(date);
     if (isNaN(targetDate.getTime())) {
       return res.status(400).json({
@@ -149,11 +52,7 @@ exports.getQueuePreview = async (req, res) => {
       });
     }
 
-    const startOfDay = new Date(targetDate);
-    startOfDay.setHours(0, 0, 0, 0);
-
-    const endOfDay = new Date(targetDate);
-    endOfDay.setHours(23, 59, 59, 999);
+    const { startOfDay, endOfDay } = hospitalDayRange(targetDate);
 
     // Check if doctor is on active leave on requested date
     const activeLeave = await DoctorLeave.findOne({
@@ -186,12 +85,12 @@ exports.getQueuePreview = async (req, res) => {
       });
     }
 
-    const count = await Appointment.countDocuments({
+    const queue = await Appointment.find({
       doctorId,
       appointmentDate: { $gte: startOfDay, $lte: endOfDay },
-      status: { $ne: 'CancelledByPatient' },
-    });
-
+      status: { $in: activeStatuses },
+    }).sort({ queuePosition: -1 }).select('estimatedWindowStart estimatedWindowEnd').lean();
+    const count = queue.length;
     const nextQueuePosition = count + 1;
     const { windowStart, windowEnd, avgMinutes } = calculateEstimatedWindow(
       startOfDay,
@@ -200,6 +99,12 @@ exports.getQueuePreview = async (req, res) => {
       nextQueuePosition
     );
 
+    const last = queue[0];
+    if (last?.estimatedWindowEnd) {
+      const previousDuration = +last.estimatedWindowEnd - +last.estimatedWindowStart;
+      windowStart.setTime(+last.estimatedWindowEnd);
+      windowEnd.setTime(+windowStart + (previousDuration > 0 ? previousDuration : avgMinutes * 60000));
+    }
     return res.status(200).json({
       success: true,
       message: 'Queue preview calculated successfully',
@@ -234,7 +139,6 @@ exports.bookAppointment = async (req, res) => {
       aiDepartment,
       aiPriority,
       aiRecommendation,
-      appointmentType = 'Normal',
     } = req.body;
 
     if (!doctorId || !appointmentDate) {
@@ -245,8 +149,8 @@ exports.bookAppointment = async (req, res) => {
       });
     }
 
-    const doctor = await Doctor.findById(doctorId).populate('userId', 'name');
-    if (!doctor) {
+    const doctor = await Doctor.findById(doctorId).populate('userId', 'name status');
+    if (!doctor || doctor.userId?.status === "Inactive") {
       return res.status(400).json({
         success: false,
         message: 'Invalid doctorId — doctor does not exist',
@@ -264,8 +168,7 @@ exports.bookAppointment = async (req, res) => {
     }
 
     // Ensure appointment is not in the past (allow today onwards)
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
+    const startOfToday = hospitalMidnight(new Date());
     if (date < startOfToday) {
       return res.status(400).json({
         success: false,
@@ -290,11 +193,7 @@ exports.bookAppointment = async (req, res) => {
     }
 
     // Calculate dynamic queue position & window
-    const startOfDay = new Date(date);
-    startOfDay.setHours(0, 0, 0, 0);
-
-    const endOfDay = new Date(date);
-    endOfDay.setHours(23, 59, 59, 999);
+    const { startOfDay, endOfDay } = hospitalDayRange(date);
 
     // Reject booking if doctor is on scheduled leave
     const activeLeave = await DoctorLeave.findOne({
@@ -315,7 +214,7 @@ exports.bookAppointment = async (req, res) => {
     const activeCount = await Appointment.countDocuments({
       doctorId,
       appointmentDate: { $gte: startOfDay, $lte: endOfDay },
-      status: { $ne: 'CancelledByPatient' },
+      status: { $in: activeStatuses },
     });
 
     const queuePosition = activeCount + 1;
@@ -326,7 +225,6 @@ exports.bookAppointment = async (req, res) => {
       queuePosition
     );
 
-    const isEmergency = appointmentType === 'Emergency' || aiPriority === 'Emergency';
     const appointment = await Appointment.create({
       patientId: patient._id,
       doctorId,
@@ -335,18 +233,13 @@ exports.bookAppointment = async (req, res) => {
       aiDepartment: aiDepartment ? sanitize(aiDepartment) : undefined,
       aiPriority: ['Low', 'Medium', 'High', 'Emergency'].includes(aiPriority) ? aiPriority : 'Low',
       aiRecommendation: aiRecommendation ? sanitize(aiRecommendation) : undefined,
-      appointmentType: isEmergency ? 'Emergency' : appointmentType,
-      isEmergency,
-      walkinTicketNumber: isEmergency ? `EMG-${queuePosition < 10 ? '0' + queuePosition : queuePosition}` : undefined,
+      appointmentType: 'Normal',
       queuePosition,
       estimatedWindowStart: windowStart,
       estimatedWindowEnd: windowEnd,
       status: 'Pending',
     });
 
-    if (isEmergency) {
-      await shiftQueueForEmergency(doctorId, date, appointment._id);
-    }
 
     const populated = await Appointment.findById(appointment._id)
       .populate({
@@ -366,13 +259,19 @@ exports.bookAppointment = async (req, res) => {
       userId: req.user?._id,
       userName: req.user?.name || populated?.patientId?.userId?.name || 'Patient',
       userRole: req.user?.role || 'Patient',
-      action: isEmergency ? 'EMERGENCY_ESCALATION' : 'APPOINTMENT_BOOKED',
-      category: isEmergency ? 'Queue' : 'Clinical',
+      action: 'APPOINTMENT_BOOKED',
+      category: 'Clinical',
       description: `${req.user?.name || populated?.patientId?.userId?.name || 'Patient'} booked OPD appointment with Dr. ${doctor.userId?.name || 'Specialist'} (Token #${queuePosition}, Priority: ${appointment.aiPriority}).`,
       metadata: { appointmentId: appointment._id, token: queuePosition, urgency: appointment.aiPriority },
       req,
     });
 
+    // The booking is already saved. A notification failure must not prompt a second booking.
+    try {
+      await notifyBooking(populated);
+    } catch (error) {
+      console.error('Booking notification failed for appointment', appointment.id, error.name);
+    }
     return res.status(201).json({
       success: true,
       message: `Appointment booked successfully! Your Queue Token is #${populated.queuePosition}`,
@@ -431,7 +330,7 @@ exports.getDoctorAppointments = async (req, res) => {
   try {
     const userId = req.user && (req.user._id || req.user.id);
     const doctor = await Doctor.findOne({ userId });
-    if (!doctor) {
+    if (!doctor || doctor.userId?.status === "Inactive") {
       return res.status(200).json({ success: true, message: 'Fetched appointments', data: [] });
     }
 
@@ -440,10 +339,7 @@ exports.getDoctorAppointments = async (req, res) => {
 
     if (date) {
       const targetDate = new Date(date);
-      const startOfDay = new Date(targetDate);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(targetDate);
-      endOfDay.setHours(23, 59, 59, 999);
+      const { startOfDay, endOfDay } = hospitalDayRange(targetDate);
       query.appointmentDate = { $gte: startOfDay, $lte: endOfDay };
     }
 
@@ -486,6 +382,9 @@ exports.cancelAppointment = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Access denied', data: null });
     }
 
+    if (!['Pending', 'Confirmed', 'NoResponse'].includes(appointment.status)) {
+      return res.status(409).json({ success: false, message: 'This visit can no longer be cancelled', data: null });
+    }
     appointment.status = 'CancelledByPatient';
     await appointment.save();
 
@@ -508,8 +407,11 @@ exports.updateAppointmentStatus = async (req, res) => {
   try {
     const { id } = req.params;
     const { status, checkedIn } = req.body;
+    if (req.user.role === 'Doctor' && (status === 'CheckedIn' || checkedIn !== undefined)) {
+      return res.status(403).json({ message: 'Reception staff handle check-in' });
+    }
 
-    const validStatuses = ['Pending', 'Confirmed', 'CancelledByPatient', 'NoResponse', 'CheckedIn', 'Completed'];
+    const validStatuses = ['Pending', 'Confirmed', 'CancelledByPatient', 'NoResponse', 'NoShow', 'CheckedIn', 'Completed'];
     if (status && !validStatuses.includes(status)) {
       return res.status(400).json({ success: false, message: 'Invalid status value', data: null });
     }
@@ -519,11 +421,20 @@ exports.updateAppointmentStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Appointment not found', data: null });
     }
 
+    if (!(await canManageDoctor(req.user, appointment.doctorId))) return res.status(403).json({ success: false, message: 'Access denied', data: null });
+    if ((appointment.status === 'Completed' || appointment.status.startsWith('Cancelled') || appointment.status === 'NoShow') && status !== appointment.status) {
+      return res.status(409).json({ success: false, message: 'Closed visits cannot be reopened. Register a new walk-in for a returning patient.', data: null });
+    }
+    if (status === 'NoShow' && (!['Pending','Confirmed','NoResponse'].includes(appointment.status) || +new Date() < +(appointment.estimatedWindowEnd || appointment.appointmentDate))) {
+      return res.status(409).json({ success: false, message: 'Attendance can be marked missed after the expected visit window', data: null });
+    }
+    const newCheckIn = status === 'CheckedIn' && !appointment.checkedIn;
     if (status) appointment.status = status;
     if (typeof checkedIn === 'boolean') appointment.checkedIn = checkedIn;
     if (status === 'CheckedIn') appointment.checkedIn = true;
 
     await appointment.save();
+    if(newCheckIn) await activityService.logActivity({req,userId:req.user._id,userName:req.user.name,userRole:req.user.role,category:'Queue',action:'PATIENT_CHECK_IN',description:'Checked in patient for consultation',metadata:{appointmentId:appointment._id,doctorId:appointment.doctorId}});
 
     const populated = await Appointment.findById(appointment._id)
       .populate({
@@ -554,19 +465,19 @@ exports.getBookedDatesForDoctor = async (req, res) => {
   try {
     const userId = req.user && (req.user._id || req.user.id);
     const doctor = await Doctor.findOne({ userId });
-    if (!doctor) {
+    if (!doctor || doctor.userId?.status === "Inactive") {
       return res.status(200).json({ success: true, message: 'No doctor found', data: [] });
     }
 
     const appointments = await Appointment.find({
       doctorId: doctor._id,
-      status: { $ne: 'CancelledByPatient' },
+      status: { $in: activeStatuses },
     }).select('appointmentDate status queuePosition').lean();
 
     const dateMap = {};
     for (const appt of appointments) {
       if (!appt.appointmentDate) continue;
-      const dateKey = new Date(appt.appointmentDate).toISOString().split('T')[0];
+      const dateKey = hospitalDateKey(appt.appointmentDate);
       if (!dateMap[dateKey]) {
         dateMap[dateKey] = { date: dateKey, count: 0, pending: 0, completed: 0 };
       }
@@ -596,14 +507,12 @@ exports.getAllAppointments = async (req, res) => {
     let query = {};
 
     if (status) query.status = status;
-    if (doctorId) query.doctorId = doctorId;
+    Object.assign(query, await doctorScope(req.user));
+    if (doctorId) query.doctorId = await availableDoctor(req.user,doctorId) ? doctorId : {$in:[]};
 
     if (date) {
       const targetDate = new Date(date);
-      const startOfDay = new Date(targetDate);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(targetDate);
-      endOfDay.setHours(23, 59, 59, 999);
+      const { startOfDay, endOfDay } = hospitalDayRange(targetDate);
       query.appointmentDate = { $gte: startOfDay, $lte: endOfDay };
     }
 
@@ -657,8 +566,8 @@ exports.bookWalkinOrEmergency = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Please select a doctor', data: null });
     }
 
-    const doctor = await Doctor.findById(doctorId).populate('userId', 'name');
-    if (!doctor) {
+    const doctor = await Doctor.findById(doctorId).populate('userId', 'name status');
+    if (!doctor || doctor.userId?.status === "Inactive") {
       return res.status(404).json({ success: false, message: 'Doctor not found', data: null });
     }
 
@@ -667,6 +576,11 @@ exports.bookWalkinOrEmergency = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid appointmentDate', data: null });
     }
 
+    if (!(await canManageDoctor(req.user, doctorId))) return res.status(403).json({ success: false, message: 'Access denied', data: null });
+    const { startOfDay, endOfDay } = hospitalDayRange(date);
+    if (await DoctorLeave.exists({ doctorId, status: 'Active', startDate: { $lte: endOfDay }, endDate: { $gte: startOfDay } })) {
+      return res.status(409).json({ success: false, message: 'Doctor is on leave', data: null });
+    }
     let resolvedPatientId = patientId;
 
     if (patientMode === 'new' || !resolvedPatientId) {
@@ -678,12 +592,12 @@ exports.bookWalkinOrEmergency = async (req, res) => {
         });
       }
 
-      const cleanPhone = sanitize(patientPhone || '9999999999');
-      let user = await User.findOne({ phone: cleanPhone, role: 'Patient' });
+      const cleanPhone = sanitize(patientPhone || '');
+      let user = cleanPhone ? await User.findOne({ phone: cleanPhone, role: 'Patient' }) : null;
 
       if (!user) {
         const dummyEmail = `walkin_${Date.now()}_${Math.floor(Math.random() * 1000)}@medinova.local`;
-        const hashedPassword = await bcrypt.hash('Walkin@123', 10);
+        const hashedPassword = await bcrypt.hash(require('crypto').randomUUID(), 10);
         user = await User.create({
           name: sanitize(patientName),
           email: dummyEmail,
@@ -709,15 +623,11 @@ exports.bookWalkinOrEmergency = async (req, res) => {
       resolvedPatientId = patient._id;
     }
 
-    const startOfDay = new Date(date);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(date);
-    endOfDay.setHours(23, 59, 59, 999);
 
     const activeCount = await Appointment.countDocuments({
       doctorId,
       appointmentDate: { $gte: startOfDay, $lte: endOfDay },
-      status: { $ne: 'CancelledByPatient' },
+      status: { $in: activeStatuses },
     });
 
     const isEmergency = appointmentType === 'Emergency';
@@ -729,9 +639,10 @@ exports.bookWalkinOrEmergency = async (req, res) => {
       initialPosition
     );
 
+    const ticket = await require('../services/queueService').nextTicket(doctorId, startOfDay, initialPosition);
     const ticketNumber = isEmergency
-      ? `EMG-${initialPosition < 10 ? '0' + initialPosition : initialPosition}`
-      : `WLK-${initialPosition < 10 ? '0' + initialPosition : initialPosition}`;
+      ? `EMG-${String(ticket).padStart(2, '0')}`
+      : `WLK-${String(ticket).padStart(2, '0')}`;
 
     const appointment = await Appointment.create({
       patientId: resolvedPatientId,
@@ -747,9 +658,6 @@ exports.bookWalkinOrEmergency = async (req, res) => {
       status: 'Confirmed', // Walk-ins at reception are present in hospital
     });
 
-    if (isEmergency) {
-      await shiftQueueForEmergency(doctorId, date, appointment._id);
-    }
 
     const populated = await Appointment.findById(appointment._id)
       .populate({
@@ -805,12 +713,15 @@ exports.escalateAppointmentToEmergency = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Appointment not found', data: null });
     }
 
+    if (!(await canManageDoctor(req.user, appointment.doctorId))) return res.status(403).json({ success: false, message: 'Access denied', data: null });
+    if (!['Pending','Confirmed','NoResponse'].includes(appointment.status)) {
+      return res.status(409).json({ success: false, message: 'Only waiting visits can be escalated', data: null });
+    }
     appointment.appointmentType = 'Emergency';
     appointment.isEmergency = true;
     appointment.aiPriority = 'Emergency';
     await appointment.save();
 
-    await shiftQueueForEmergency(appointment.doctorId, appointment.appointmentDate, appointment._id);
 
     const updated = await Appointment.findById(id)
       .populate({

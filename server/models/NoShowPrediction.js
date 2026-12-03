@@ -16,12 +16,10 @@ const noShowPredictionSchema = new mongoose.Schema({
     type: Number, // 0 to 1
     min: 0,
     max: 1,
-    default: 0.15,
   },
   riskTier: {
     type: String,
     enum: ['Low', 'Medium', 'High'],
-    default: 'Low',
   },
   reminderSent: {
     type: Boolean,
@@ -54,6 +52,7 @@ const noShowPredictionSchema = new mongoose.Schema({
   calledAt: {
     type: Date,
   },
+  scoredAt: Date,
   predictedOn: {
     type: Date,
     default: Date.now,

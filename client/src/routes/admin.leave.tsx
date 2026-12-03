@@ -1,3 +1,4 @@
+import { hospitalDate } from "@/lib/hospital-date";
 import { useState, useEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -103,7 +104,7 @@ interface ImpactPreview {
 }
 
 function AdminLeavePage() {
-  const tomorrowStr = new Date(Date.now() + 86400000).toISOString().split("T")[0];
+  const tomorrowStr = hospitalDate(new Date(Date.now() + 86400000));
 
   const [doctors, setDoctors] = useState<DoctorOption[]>([]);
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>("");
@@ -132,7 +133,7 @@ function AdminLeavePage() {
         if (res.success && Array.isArray(res.data)) {
           setDoctors(res.data);
           if (res.data.length > 0 && !selectedDoctorId) {
-            setSelectedDoctorId(res.data[0]._id);
+            setSelectedDoctorId(res.data[0]?._id ?? "");
           }
         }
       } catch (err) {
@@ -389,7 +390,7 @@ function AdminLeavePage() {
                   <label className="text-xs font-semibold">Start Date</label>
                   <DatePicker
                     value={startDate}
-                    minDate={new Date()}
+                    minDate={hospitalDate()}
                     placeholder="Select start date"
                     onChange={(val) => {
                       setStartDate(val);
@@ -404,7 +405,7 @@ function AdminLeavePage() {
                   <label className="text-xs font-semibold">End Date</label>
                   <DatePicker
                     value={endDate}
-                    minDate={startDate ? new Date(startDate) : new Date()}
+                    minDate={startDate || hospitalDate()}
                     placeholder="Select end date"
                     onChange={(val) => setEndDate(val)}
                   />

@@ -42,6 +42,8 @@ const appointmentSchema = new mongoose.Schema({
   estimatedWindowEnd: {
     type: Date,
   },
+  startedAt: Date,
+  finishedAt: Date,
   checkedIn: {
     type: Boolean,
     default: false,
@@ -56,6 +58,7 @@ const appointmentSchema = new mongoose.Schema({
       'CancelledDueToDoctorLeave',
       'Cancelled',
       'NoResponse',
+      'NoShow',
       'CheckedIn',
       'Completed',
     ],
@@ -64,6 +67,8 @@ const appointmentSchema = new mongoose.Schema({
   cancellationReason: {
     type: String,
   },
+  rescheduleRequestedAt: Date,
+  rescheduleMessageSids: { type: [String], select: false, default: undefined },
   isEmergency: {
     type: Boolean,
     default: false,
@@ -79,5 +84,17 @@ const appointmentSchema = new mongoose.Schema({
     type: String,
   },
 }, { timestamps: true });
+
+appointmentSchema.pre('save', function () {
+  this.$locals.refresh = this.isNew || this.isModified('status') || this.isModified('isEmergency');
+  if (this.isModified('status') && this.status === 'CheckedIn' && !this.startedAt) this.startedAt = new Date();
+  if (this.isModified('status') && this.status === 'Completed' && !this.finishedAt) this.finishedAt = new Date();
+});
+
+appointmentSchema.post('save', async function () {
+  if (!this.$locals.refresh) return;
+  if (this.status === 'Completed') await require('../services/billingService').ensureBill(this);
+  await require('../services/queueService').refreshQueue(this.doctorId, this.appointmentDate);
+});
 
 module.exports = mongoose.model('Appointment', appointmentSchema);

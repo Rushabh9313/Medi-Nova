@@ -1,23 +1,28 @@
+const { doctorScope, isReception, availableDoctor } = require('../services/doctorRoster');
 const DoctorLeave = require('../models/DoctorLeave');
 const Doctor = require('../models/Doctor');
 const Appointment = require('../models/Appointment');
-const Patient = require('../models/Patient');
+const { createHash } = require('node:crypto');
 const Notification = require('../models/Notification');
 const activityService = require('../services/activityService');
+const { dispatchLeaveCancellations } = require('../services/reminderService');
 
-// Helper to normalize dates to local start and end of day
+const { dayMs, hospitalMidnight } = require('../services/hospitalDate');
+
 function normalizeDateRange(startDateStr, endDateStr) {
-  const start = new Date(startDateStr);
-  start.setHours(0, 0, 0, 0);
-
-  const end = new Date(endDateStr || startDateStr);
-  end.setHours(23, 59, 59, 999);
-
-  const durationDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1);
-  const isExtendedLeave = durationDays >= 7;
+  const start = hospitalMidnight(startDateStr);
+  const lastDay = hospitalMidnight(endDateStr || startDateStr);
+  const end = new Date(+lastDay + dayMs - 1);
+  const durationDays = (+lastDay - +start) / dayMs + 1;
+  const isExtendedLeave = durationDays >= (Number(process.env.EXTENDED_LEAVE_DAYS) || 7);
   const leaveType = durationDays === 1 ? 'SingleDay' : (isExtendedLeave ? 'Extended' : 'MultiDay');
 
   return { start, end, durationDays, isExtendedLeave, leaveType };
+}
+
+function withLeaveDuration(leave) {
+  const { durationDays, isExtendedLeave, leaveType } = normalizeDateRange(leave.startDate, leave.endDate);
+  return { ...leave, durationDays, isExtendedLeave, leaveType };
 }
 
 // POST /api/leave/preview-impact
@@ -38,6 +43,7 @@ exports.previewLeaveImpact = async (req, res) => {
       doctorId = doc._id;
     }
 
+    if (doctorId && isReception(req.user) && !(await availableDoctor(req.user,doctorId))) return res.status(403).json({message:'Doctor outside your shift'});
     if (!doctorId || !startDate) {
       return res.status(400).json({
         success: false,
@@ -48,10 +54,10 @@ exports.previewLeaveImpact = async (req, res) => {
 
     const { start, end, durationDays, isExtendedLeave, leaveType } = normalizeDateRange(startDate, endDate);
 
-    if (end < start) {
+    if (!Number.isFinite(durationDays) || end < start) {
       return res.status(400).json({
         success: false,
-        message: 'End date cannot be prior to start date',
+        message: 'Choose valid leave dates with the end on or after the start.',
         data: null,
       });
     }
@@ -68,7 +74,7 @@ exports.previewLeaveImpact = async (req, res) => {
     const affectedAppointments = await Appointment.find({
       doctorId,
       appointmentDate: { $gte: start, $lte: end },
-      status: { $in: ['Pending', 'Confirmed', 'CheckedIn'] },
+      status: { $in: ['Pending', 'Confirmed', 'CheckedIn', 'NoResponse'] },
     })
       .populate({
         path: 'patientId',
@@ -127,6 +133,7 @@ exports.applyLeave = async (req, res) => {
       doctorId = doc._id;
     }
 
+    if (doctorId && isReception(req.user) && !(await availableDoctor(req.user,doctorId))) return res.status(403).json({message:'Doctor outside your shift'});
     if (!doctorId || !startDate) {
       return res.status(400).json({
         success: false,
@@ -146,10 +153,10 @@ exports.applyLeave = async (req, res) => {
 
     const { start, end, durationDays, isExtendedLeave, leaveType } = normalizeDateRange(startDate, endDate);
 
-    if (end < start) {
+    if (!Number.isFinite(durationDays) || end < start) {
       return res.status(400).json({
         success: false,
-        message: 'End date cannot be prior to start date',
+        message: 'Choose valid leave dates with the end on or after the start.',
         data: null,
       });
     }
@@ -175,12 +182,13 @@ exports.applyLeave = async (req, res) => {
     const affectedAppointments = await Appointment.find({
       doctorId,
       appointmentDate: { $gte: start, $lte: end },
-      status: { $in: ['Pending', 'Confirmed', 'CheckedIn'] },
+      status: { $in: ['Pending', 'Confirmed', 'CheckedIn', 'NoResponse'] },
     }).populate('patientId');
 
     const doctorName = doctor.userId?.name || 'Your Doctor';
     const cleanReason = (reason && reason.trim()) ? reason.trim() : 'Scheduled Clinical Leave';
 
+    const cancellationNotices = [];
     for (const appt of affectedAppointments) {
       appt.status = 'CancelledDueToDoctorLeave';
       appt.cancellationReason = `Doctor on leave: ${cleanReason}`;
@@ -196,14 +204,17 @@ exports.applyLeave = async (req, res) => {
           year: 'numeric',
         });
 
-        await Notification.create({
+        const noticeId = createHash('sha256').update(appt._id + '/DoctorLeave').digest('hex').slice(0, 24);
+        await Notification.updateOne({ _id: noticeId }, { $setOnInsert: {
           recipientId: patientUserId,
           title: 'Appointment Cancelled — Doctor on Leave',
           message: `Your appointment with ${doctorName} on ${apptDateStr} has been cancelled because the doctor is on ${cleanReason}. Please reschedule your consultation at your convenience.`,
           type: 'DoctorLeave',
+          smsStatus: 'Pending',
           relatedAppointmentId: appt._id,
           actionUrl: '/patient/book',
-        });
+        } }, { upsert: true });
+        cancellationNotices.push(noticeId);
       }
     }
 
@@ -221,6 +232,11 @@ exports.applyLeave = async (req, res) => {
       appliedByRole: req.user.role,
       appliedByUserId: req.user._id,
     });
+
+    // Each queued notice is durable before contacting the provider. The scheduler also drains the queue.
+    if (cancellationNotices.length) {
+      dispatchLeaveCancellations(cancellationNotices).catch(error => console.error('Leave SMS dispatch failed:', error.message));
+    }
 
     // Log hospital activity
     const operatorName = req.user.name || doctorName;
@@ -270,7 +286,7 @@ exports.getMyLeaves = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: 'Leaves fetched successfully',
-      data: leaves,
+      data: leaves.map(withLeaveDuration),
     });
   } catch (error) {
     console.error('Error in getMyLeaves:', error);
@@ -286,7 +302,7 @@ exports.getMyLeaves = async (req, res) => {
 // Admin overview of all doctor leaves hospital-wide
 exports.getAllLeaves = async (req, res) => {
   try {
-    const leaves = await DoctorLeave.find()
+    const leaves = await DoctorLeave.find(await doctorScope(req.user))
       .populate({
         path: 'doctorId',
         populate: [
@@ -301,7 +317,7 @@ exports.getAllLeaves = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: 'All hospital doctor leaves fetched successfully',
-      data: leaves,
+      data: leaves.map(withLeaveDuration),
     });
   } catch (error) {
     console.error('Error in getAllLeaves:', error);
@@ -326,6 +342,7 @@ exports.cancelLeave = async (req, res) => {
       });
     }
 
+    if (isReception(req.user) && !(await availableDoctor(req.user,leave.doctorId))) return res.status(403).json({message:'Doctor outside your shift'});
     // Authorization check: Admin or the doctor who applied
     if (req.user.role === 'Doctor') {
       const doc = await Doctor.findOne({ userId: req.user._id });
@@ -374,8 +391,7 @@ exports.cancelLeave = async (req, res) => {
 exports.getDoctorActiveLeaves = async (req, res) => {
   try {
     const { doctorId } = req.params;
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
+    const startOfToday = hospitalMidnight(new Date());
 
     const leaves = await DoctorLeave.find({
       doctorId,
@@ -385,14 +401,14 @@ exports.getDoctorActiveLeaves = async (req, res) => {
       .sort({ startDate: 1 })
       .lean();
 
-    const formatted = leaves.map((l) => ({
+    const formatted = leaves.map(withLeaveDuration).map((l) => ({
       _id: l._id,
       startDate: l.startDate,
       endDate: l.endDate,
       reason: l.reason,
       leaveType: l.leaveType,
       isExtendedLeave: l.isExtendedLeave,
-      durationDays: Math.round((new Date(l.endDate).getTime() - new Date(l.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1,
+      durationDays: l.durationDays,
     }));
 
     // Check if any active leave is an extended leave (>= 7 days)

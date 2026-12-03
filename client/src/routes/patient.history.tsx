@@ -195,7 +195,7 @@ function Page() {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1.5 border-b border-border/60 pb-2">
+      <div className="grid grid-cols-2 gap-1.5 border-b border-border/60 pb-2 sm:flex sm:items-center">
         <button
           type="button"
           onClick={() => setActiveTab("prescriptions")}
@@ -245,7 +245,7 @@ function Page() {
                 {/* Official Prescription Header */}
                 <div className="p-5 bg-gradient-to-r from-emerald-500/10 via-primary/5 to-transparent border-b border-border/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xl font-black text-emerald-600 dark:text-emerald-400">
                         Rx
                       </span>

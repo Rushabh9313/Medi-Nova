@@ -17,6 +17,7 @@ import type { Role } from "@/lib/api";
 
 export interface NavItem {
   label: string;
+  mobileLabel?: string;
   to: string;
   icon: LucideIcon;
   /** Shown in the mobile bottom bar (max 5 per role). */
@@ -28,9 +29,9 @@ export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { label: "Overview", to: "/patient", icon: LayoutDashboard, primary: true },
     { label: "AI Triage", to: "/patient/triage", icon: Activity, primary: true },
     { label: "Book Visit", to: "/patient/book", icon: CalendarPlus, primary: true },
-    { label: "Appointments", to: "/patient/appointments", icon: CalendarCheck, primary: true },
+    { label: "Appointments", mobileLabel: "Visits", to: "/patient/appointments", icon: CalendarCheck, primary: true },
     { label: "Medical History", to: "/patient/history", icon: FileHeart },
-    { label: "Notifications", to: "/patient/notifications", icon: Bell, primary: true },
+    { label: "Notifications", mobileLabel: "Alerts", to: "/patient/notifications", icon: Bell, primary: true },
   ],
   Doctor: [
     { label: "Today's Queue", to: "/doctor", icon: LayoutDashboard, primary: true },
@@ -39,7 +40,7 @@ export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   ],
   Admin: [
     { label: "Overview", to: "/admin", icon: LayoutDashboard, primary: true },
-    { label: "Users", to: "/admin/users", icon: Users, primary: true },
+    { label: "Staff accounts", to: "/admin/users", icon: Users, primary: true },
     { label: "Appointments", to: "/admin/appointments", icon: ClipboardList, primary: true },
     { label: "Follow-up List", to: "/admin/follow-up", icon: PhoneCall, primary: true },
     { label: "Doctor Leave", to: "/admin/leave", icon: CalendarOff },

@@ -1,3 +1,4 @@
+import { hospitalDate } from "@/lib/hospital-date";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   Calendar,
@@ -38,7 +39,6 @@ import {
 } from "@/components/ui/table";
 import { DoctorCalendarPopover } from "@/components/doctor/doctor-calendar-popover";
 import { PrescriptionModal } from "@/components/doctor/prescription-modal";
-import { WalkinEmergencyModal } from "@/components/admin/walkin-emergency-modal";
 
 export const Route = createFileRoute("/doctor/consultations")({
   head: () => ({
@@ -92,7 +92,7 @@ interface BookedDateItem {
 }
 
 function Page() {
-  const todayStr = useMemo(() => new Date().toISOString().split("T")[0], []);
+  const todayStr = useMemo(() => hospitalDate(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [bookedDates, setBookedDates] = useState<BookedDateItem[]>([]);
@@ -102,7 +102,6 @@ function Page() {
 
   const [prescribingAppt, setPrescribingAppt] = useState<Appointment | null>(null);
   const [prescriptionModalOpen, setPrescriptionModalOpen] = useState(false);
-  const [walkinModalOpen, setWalkinModalOpen] = useState(false);
 
   const fetchDoctorAppointments = async () => {
     setLoading(true);
@@ -131,11 +130,10 @@ function Page() {
     fetchDoctorAppointments();
   }, [selectedDate]);
 
-  const updateStatus = async (id: string, status: string, checkedIn?: boolean) => {
+  const updateStatus = async (id: string, status: string) => {
     setUpdatingId(id);
     try {
       const body: Record<string, any> = { status };
-      if (checkedIn !== undefined) body.checkedIn = checkedIn;
 
       const res = await apiRequest<{ success: boolean; message: string }>(
         `/api/appointments/${id}/status`,
@@ -303,14 +301,6 @@ function Page() {
           />
 
           <Button
-            onClick={() => setWalkinModalOpen(true)}
-            className="text-xs h-9 gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm"
-          >
-            <Ticket className="h-3.5 w-3.5" />
-            + Add Walk-in
-          </Button>
-
-          <Button
             variant="outline"
             size="sm"
             onClick={fetchDoctorAppointments}
@@ -468,7 +458,7 @@ function Page() {
                               className="text-[10px] text-amber-500 font-medium block mt-0.5"
                               title={appt.shiftReason || "Arrival window adjusted"}
                             >
-                              ⚠️ Shifted (+15m)
+                              ⚠️ Window updated
                             </span>
                           )}
                         </TableCell>
@@ -500,17 +490,7 @@ function Page() {
                                   </Button>
                                 )}
 
-                                {!appt.checkedIn && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={isUpdating}
-                                    onClick={() => updateStatus(appt._id, "CheckedIn", true)}
-                                    className="text-[11px] h-7 px-2 border-purple-300 text-purple-700 dark:text-purple-300 hover:bg-purple-500/10"
-                                  >
-                                    Check In
-                                  </Button>
-                                )}
+
 
                                 <Button
                                   size="sm"
@@ -562,13 +542,6 @@ function Page() {
         onOpenChange={setPrescriptionModalOpen}
         appointment={prescribingAppt}
         onPrescriptionSaved={fetchDoctorAppointments}
-      />
-
-      {/* Walk-in & Emergency Dialog */}
-      <WalkinEmergencyModal
-        open={walkinModalOpen}
-        onOpenChange={setWalkinModalOpen}
-        onSuccess={fetchDoctorAppointments}
       />
     </div>
   );

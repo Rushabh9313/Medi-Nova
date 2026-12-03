@@ -1,3 +1,4 @@
+const { roster } = require('../services/doctorRoster');
 const Doctor = require('../models/Doctor');
 const Department = require('../models/Department');
 const User = require('../models/User');
@@ -17,7 +18,7 @@ const STANDARD_DEPARTMENTS = [
 ];
 
 // Seed missing departments and a primary doctor for any department that doesn't have one
-exports.seedMissingDepartmentsAndDoctors = async () => {
+exports.seedMissingDepartmentsAndDoctors = async (seedPassword = 'Doctor@123') => {
   try {
     for (const item of STANDARD_DEPARTMENTS) {
       let dept = await Department.findOne({ departmentName: item.name });
@@ -35,7 +36,7 @@ exports.seedMissingDepartmentsAndDoctors = async () => {
         const docEmail = `dr.${item.name.toLowerCase().replace(/[^a-z]/g, '')}@medinova.com`;
         let user = await User.findOne({ email: docEmail });
         if (!user) {
-          const hashedPassword = await bcrypt.hash('Doctor@123', 10);
+          const hashedPassword = await bcrypt.hash(seedPassword, 10);
           user = await User.create({
             name: `Dr. Specialist (${item.name})`,
             email: docEmail,
@@ -82,10 +83,7 @@ exports.getDoctors = async (req, res) => {
       }
     }
 
-    const doctors = await Doctor.find(query)
-      .populate('userId', 'name email phone')
-      .populate('departmentId', 'departmentName description')
-      .lean();
+    const doctors = await roster(req.user, query, req.query.availableOn);
 
     return res.status(200).json({
       success: true,
@@ -104,10 +102,7 @@ exports.getDoctors = async (req, res) => {
 // GET /api/doctors/:id
 exports.getDoctorById = async (req, res) => {
   try {
-    const doctor = await Doctor.findById(req.params.id)
-      .populate('userId', 'name email phone')
-      .populate('departmentId', 'departmentName description')
-      .lean();
+    const doctor = (await roster(req.user, {_id:req.params.id}))[0];
 
     if (!doctor) {
       return res.status(404).json({

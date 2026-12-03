@@ -1,3 +1,4 @@
+import { hospitalDate } from "@/lib/hospital-date";
 import {
   Stethoscope,
   Plus,
@@ -585,9 +586,10 @@ export function PrescriptionModal({
                 Follow-up Date (Optional)
               </Label>
               <DatePicker
+                id="followup-input" clearable
                 value={followUpDate}
                 onChange={(val) => setFollowUpDate(val)}
-                minDate={new Date()}
+                minDate={hospitalDate()}
                 placeholder="Select follow-up date..."
                 className="h-9 text-xs w-full"
               />

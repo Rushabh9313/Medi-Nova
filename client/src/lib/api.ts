@@ -21,6 +21,7 @@ export interface AuthUser {
   isSuperAdmin?: boolean;
   mustChangePassword?: boolean;
   shift?: string;
+  shiftHours?: string;
   department?: string;
   specialization?: string;
   [key: string]: unknown;
@@ -95,8 +96,11 @@ export async function apiRequest<T>(
   }
 
   if (!res.ok) {
+    const validationMessage = Array.isArray(data["errors"])
+      ? data["errors"].find(error => typeof error?.message === "string")?.message
+      : undefined;
     const message =
-      (data['message'] as string) || (data['error'] as string) || "Something went wrong.";
+      validationMessage || (data['message'] as string) || (data['error'] as string) || "Something went wrong.";
     throw new ApiError(message, res.status);
   }
   return data as T;

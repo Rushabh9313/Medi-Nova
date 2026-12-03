@@ -7,6 +7,7 @@ const Doctor = require('../models/Doctor');
 const Department = require('../models/Department');
 const Admin = require('../models/Admin');
 const notificationService = require('../services/notificationService');
+const { shiftHours } = require('../services/doctorRoster');
 
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'admin@medinova.com').toLowerCase().trim();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin@123';
@@ -315,22 +316,12 @@ exports.loginUser = async (req, res) => {
       }
 
       const isPasswordValid = await bcrypt.compare(password, user.password);
-      const isEnvPasswordValid =
-        admin.isSuperAdmin &&
-        (password === ADMIN_PASSWORD || password === 'admin@123' || password === 'Admin@123');
-
-      if (!isPasswordValid && !isEnvPasswordValid) {
+      if (!isPasswordValid) {
         return res.status(401).json({
           success: false,
           message: 'Invalid admin credentials',
           data: null,
         });
-      }
-
-      // Sync DB hash if super admin env password changed
-      if (isEnvPasswordValid && !isPasswordValid) {
-        user.password = await bcrypt.hash(password, 10);
-        await user.save();
       }
 
       const token = generateToken(user, {
@@ -344,6 +335,7 @@ exports.loginUser = async (req, res) => {
           isSuperAdmin: admin.isSuperAdmin,
           mustChangePassword: admin.mustChangePassword,
           shift: admin.shift,
+          shiftHours: shiftHours(admin.shift),
         })
       );
     }

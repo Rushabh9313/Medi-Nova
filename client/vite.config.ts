@@ -6,7 +6,16 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
+// TanStack Start renders the whole document, including the client entry.
+const nitro = {
+  renderer: false,
+  ...(process.env["MEDINOVA_DEMO_BUILD"] === "1"
+    ? { preset: "node-server", output: { dir: ".output-demo" } }
+    : {}),
+};
+
 export default defineConfig({
+  nitro,
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this

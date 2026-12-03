@@ -1,410 +1,513 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import {
-  LayoutDashboard,
-  Users,
-  CalendarCheck,
-  Stethoscope,
-  Pill,
-  Clock,
-  ShieldCheck,
-  ChevronRight,
-  RefreshCw,
-  Loader2,
-  TrendingUp,
-  UserCheck,
-  CheckCircle2,
-  AlertCircle,
-  PhoneCall,
-  Activity,
-} from "lucide-react";
-import { useEffect, useState, useMemo } from "react";
-import { toast } from "sonner";
-import { apiRequest } from "@/lib/api";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
+import { apiRequest } from "@/lib/api";
+import { hospitalDate, rupees } from "@/lib/hospital-date";
 import { PageHeader } from "@/components/shared/page";
+
+export const Route = createFileRoute("/admin/")({ component: Dashboard });
+type Row = { _id: string; count: number; amount: number };
+type Operations = {
+  attendance: Row[];
+  invoices: Row[];
+  collections: (Row & { estimated: number })[];
+};
+import { downloadReport, type ReportTable } from "@/lib/report-pdf";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-
-export const Route = createFileRoute("/admin/")({
-  head: () => ({
-    meta: [
-      { title: "Hospital Overview — MediNova" },
-      {
-        name: "description",
-        content: "Hospital operational metrics, live queue activity, and staff shifts at a glance.",
-      },
-    ],
-  }),
-  component: Page,
+  Receipt,
+  Users,
+  ClipboardCheck,
+  PhoneCall,
+  Wallet,
+  CreditCard,
+  CircleDollarSign,
+  CalendarDays,
+  CalendarCheck,
+  Download,
+  BarChart3,
+  Stethoscope,
+} from "lucide-react";
+import { Metric, MixChart, PeriodTrend, RankedAmounts } from "@/components/admin/report-charts";
+import { DoctorDirectory } from "@/components/admin/doctor-directory";
+const breakdownTable = (title: string, rows: Row[], paymentMix = false): ReportTable => ({
+  title,
+  chart: { title, unit: "INR", paymentMix, values: rows.map((r) => [r._id, r.amount]) },
+  columns: ["Category", "Count", "Amount (INR)"],
+  rows: rows.map((r) => [r._id, r.count, rupees(r.amount)]),
 });
+type Financial = {
+  issued: Row[];
+  collected: Row[];
+  methods: Row[];
+  status: Row[];
+  doctors: { label: string; amount: number; count: number }[];
+  estimatedDates: number;
+};
+const total = (rows: Row[]) => rows.reduce((sum, row) => sum + row.amount, 0);
+const count = (rows: Row[]) => rows.reduce((sum, row) => sum + row.count, 0);
+const panel = "space-y-4";
+const input = "rounded-lg border bg-background p-2 text-sm";
 
-interface Appointment {
-  _id: string;
-  appointmentDate: string;
-  symptoms?: string;
-  aiDepartment?: string;
-  aiPriority?: string;
-  queuePosition?: number;
-  estimatedWindowStart?: string;
-  estimatedWindowEnd?: string;
-  status: string;
-  patientId?: {
-    userId?: {
-      name: string;
-      phone?: string;
-    };
-  };
-  doctorId?: {
-    specialization: string;
-    userId?: {
-      name: string;
-    };
-    departmentId?: {
-      departmentName: string;
-    };
-  };
-}
-
-interface Doctor {
-  _id: string;
-  specialization: string;
-  departmentId?: {
-    departmentName: string;
-  };
-}
-
-interface AdminStaff {
-  _id: string;
-  adminId: string;
-  shift: string;
-}
-
-function Page() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [doctors, setDoctors] = useState<Doctor[]>([]);
-  const [admins, setAdmins] = useState<AdminStaff[]>([]);
-  const [prescriptionsCount, setPrescriptionsCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-
-  const fetchOverview = async () => {
-    setLoading(true);
-    try {
-      const [apptsRes, docsRes, adminsRes, rxRes] = await Promise.all([
-        apiRequest<{ success: boolean; data: Appointment[] }>("/api/appointments/all"),
-        apiRequest<{ success: boolean; data: Doctor[] }>("/api/doctors"),
-        apiRequest<{ success: boolean; data: AdminStaff[] }>("/api/auth/admins"),
-        apiRequest<{ success: boolean; data: any[] }>("/api/prescriptions"),
-      ]);
-
-      if (apptsRes.success && apptsRes.data) setAppointments(apptsRes.data);
-      if (docsRes.success && docsRes.data) setDoctors(docsRes.data);
-      if (adminsRes.success && adminsRes.data) setAdmins(adminsRes.data);
-      if (rxRes.success && rxRes.data) setPrescriptionsCount(rxRes.data.length);
-    } catch (err: any) {
-      toast.error("Failed to load hospital overview: " + (err.message || "Server error"));
-    } finally {
-      setLoading(false);
-    }
-  };
-
+function useReport<T>(path: string) {
+  const [result, setResult] = useState<{ path: string; data?: T; error?: string }>();
   useEffect(() => {
-    fetchOverview();
-  }, []);
-
-  const todayStr = useMemo(() => new Date().toISOString().split("T")[0], []);
-
-  const todayAppointments = useMemo(() => {
-    return appointments.filter((a) => {
-      const d = a.appointmentDate ? a.appointmentDate.split("T")[0] : "";
-      return d === todayStr;
-    });
-  }, [appointments, todayStr]);
-
-  const activeWaiting = useMemo(() => {
-    return appointments.filter((a) => ["Pending", "Confirmed", "CheckedIn"].includes(a.status)).length;
-  }, [appointments]);
-
-  const completedTotal = useMemo(() => {
-    return appointments.filter((a) => a.status === "Completed").length;
-  }, [appointments]);
-
-  const formatTimeWindow = (isoString?: string) => {
-    if (!isoString) return "--:--";
-    const date = new Date(isoString);
-    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  };
-
-  const formatDate = (isoString?: string) => {
-    if (!isoString) return "--";
-    const date = new Date(isoString);
-    return date.toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-    });
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "Pending":
-        return <Badge variant="secondary">Pending</Badge>;
-      case "Confirmed":
-        return <Badge className="bg-sky-500/15 text-sky-600 border border-sky-500/30">Confirmed</Badge>;
-      case "CheckedIn":
-        return <Badge className="bg-purple-500/15 text-purple-600 border border-purple-500/30">Checked In</Badge>;
-      case "Completed":
-        return <Badge className="bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">Completed</Badge>;
-      case "CancelledByPatient":
-        return <Badge className="bg-rose-500/15 text-rose-600 border border-rose-500/30">Cancelled</Badge>;
-      default:
-        return <Badge variant="outline">{status}</Badge>;
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="py-24 text-center space-y-3">
-        <Loader2 className="h-8 w-8 animate-spin mx-auto text-primary" />
-        <p className="text-xs text-muted-foreground">Loading hospital metrics and operations...</p>
-      </div>
-    );
-  }
-
+    let active = true;
+    apiRequest<{ data: T }>(path)
+      .then((res) => {
+        if (active) setResult({ path, data: res.data });
+      })
+      .catch(() => {
+        if (active) setResult({ path, error: "Could not load this report." });
+      });
+    return () => {
+      active = false;
+    };
+  }, [path]);
+  return result?.path === path ? result : undefined;
+}
+function Finance() {
+  const [group, setGroup] = useState("day");
+  const [month, setMonth] = useState(hospitalDate().slice(0, 7));
+  const [year, setYear] = useState(month.slice(0, 4));
+  const period = group === "day" ? month : year;
+  const report = useReport<Financial>(
+    "/api/reports/financial?grouping=" + group + "&period=" + period,
+  );
+  const data = report?.data;
+  const bins =
+    group === "month"
+      ? 12
+      : new Date(Number(month.slice(0, 4)), Number(month.slice(5)), 0).getDate();
+  const issued = new Map(data?.issued.map((r) => [r._id, r.amount]));
+  const collected = new Map(data?.collected.map((r) => [r._id, r.amount]));
+  const today = hospitalDate();
+  const currentPeriod = group === "month" ? today.slice(0, 4) : today.slice(0, 7);
+  const elapsedBins = Number(group === "month" ? today.slice(5, 7) : today.slice(8));
+  // Skip future empty intervals, but still include any recorded transactions.
+  const visibleBins =
+    period === currentPeriod
+      ? Math.max(
+          elapsedBins,
+          ...Array.from(issued.keys(), (key) => Number(key.slice(-2))),
+          ...Array.from(collected.keys(), (key) => Number(key.slice(-2))),
+        )
+      : bins;
+  const trend = Array.from({ length: visibleBins }, (_, i) => {
+    const key = period + "-" + String(i + 1).padStart(2, "0");
+    return {
+      period: key,
+      Billed: issued.get(key) ?? 0,
+      Collected: collected.get(key) ?? 0,
+    };
+  });
+  const periodLabel =
+    group === "month"
+      ? year
+      : new Date(month + "-01T12:00:00").toLocaleDateString("en-IN", {
+          month: "long",
+          year: "numeric",
+        });
+  const due = data?.status.find((row) => row._id === "Pending");
+  const invoices = data ? count(data.issued) : 0;
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <PageHeader
-          title="Hospital Administration & Operations"
-          description={`Logged in as ${user?.name || "Admin"} (ID: ${user?.adminId || "ADM_001"}) &bull; Shift: ${user?.shift || "General"}`}
-        />
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={fetchOverview}
-          disabled={loading}
-          className="text-xs h-9 gap-1.5 self-start sm:self-center"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh Metrics
-        </Button>
+    <section className={panel} aria-label="Financial reports">
+      <div className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap sm:gap-3">
+        <div className="col-span-2 mr-auto">
+          <h2 className="text-xl font-semibold tracking-tight">Financial overview</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{periodLabel} · Hospital-wide</p>
+        </div>
+        <label className="grid gap-1 text-xs font-medium">
+          Group by
+          <select
+            className={input + " h-10"}
+            value={group}
+            onChange={(e) => setGroup(e.target.value)}
+          >
+            <option value="day">Day</option>
+            <option value="month">Month</option>
+          </select>
+        </label>
+        {group === "day" ? (
+          <div>
+            <label className="text-xs font-medium" htmlFor="report-month">
+              Month
+            </label>
+            <DatePicker
+              id="report-month"
+              precision="month"
+              placeholder="Report month"
+              value={month}
+              onChange={setMonth}
+            />
+          </div>
+        ) : (
+          <div>
+            <label className="text-xs font-medium" htmlFor="report-year">
+              Year
+            </label>
+            <DatePicker
+              id="report-year"
+              precision="year"
+              placeholder="Report year"
+              minDate={new Date(1900, 0, 1)}
+              value={year}
+              onChange={setYear}
+            />
+          </div>
+        )}
+        {data && (
+          <Button
+            className="col-span-2"
+            variant="outline"
+            onClick={() =>
+              downloadReport(
+                "Financial report",
+                period +
+                  " · India time. " +
+                  data.estimatedDates +
+                  " legacy payment dates estimated.",
+                [
+                  {
+                    title: "Period totals",
+                    columns: ["Measure", "Amount"],
+                    rows: [
+                      ["Billed", rupees(total(data.issued))],
+                      ["Collected", rupees(total(data.collected))],
+                      [
+                        "Outstanding on period invoices",
+                        rupees(data.status.find((r) => r._id === "Pending")?.amount || 0),
+                      ],
+                      [
+                        "Average invoice",
+                        rupees(count(data.issued) ? total(data.issued) / count(data.issued) : 0),
+                      ],
+                    ],
+                  },
+                  {
+                    title: "Billing and collections",
+                    columns: ["Period", "Billed", "Collected"],
+                    rows: trend.map((t) => [t.period, rupees(t.Billed), rupees(t.Collected)]),
+                  },
+                  breakdownTable("Invoice status", data.status),
+                  breakdownTable("Payment methods", data.methods, true),
+                  breakdownTable(
+                    "Consultation fees by doctor",
+                    data.doctors.map((d) => ({ ...d, _id: d.label })),
+                  ),
+                ],
+                trend,
+                [
+                  ["Collections", rupees(total(data.collected))],
+                  ["Total billed", rupees(total(data.issued))],
+                  ["Outstanding", rupees(due?.amount || 0)],
+                  ["Average invoice", rupees(count(data.issued) ? total(data.issued) / count(data.issued) : 0)],
+                ],
+              )
+            }
+          >
+            <Download aria-hidden /> Download financial PDF
+          </Button>
+        )}
       </div>
-
-      {/* Key Hospital Stat Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <Card className="border border-border/60 shadow-2xs p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground uppercase font-semibold">Total Consultations</span>
-            <CalendarCheck className="h-4 w-4 text-primary" />
+      {!data ? (
+        <p role="status">{report?.error || "Loading financial report…"}</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <Metric
+              featured
+              label="Payments collected"
+              value={rupees(total(data.collected))}
+              detail={
+                count(data.collected) === 1
+                  ? "1 payment received"
+                  : count(data.collected) + " payments received"
+              }
+              icon={Wallet}
+            />
+            <Metric
+              label="Consultations billed"
+              value={rupees(total(data.issued))}
+              detail={invoices === 1 ? "1 invoice issued" : invoices + " invoices issued"}
+              icon={Receipt}
+            />
+            <Metric
+              label="Outstanding balance"
+              value={rupees(due?.amount || 0)}
+              detail={
+                due?.count === 1
+                  ? "1 unpaid period invoice"
+                  : (due?.count || 0) + " unpaid period invoices"
+              }
+              icon={CreditCard}
+            />
+            <Metric
+              label="Average invoice"
+              value={invoices ? rupees(total(data.issued) / invoices) : "—"}
+              detail="Per consultation billed"
+              icon={CircleDollarSign}
+            />
           </div>
-          <div className="text-2xl font-black mt-2 text-foreground">{appointments.length}</div>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            {todayAppointments.length} scheduled today
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+            <PeriodTrend rows={trend} periodLabel={periodLabel} />
+            <MixChart
+              key={period}
+              title="Payment mix"
+              description="Share of collections by payment method"
+              rows={data.methods}
+              money
+            />
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <RankedAmounts
+              title="Consultation fees by doctor"
+              description="Ranked by the amount billed in this period"
+              rows={data.doctors.map((d) => ({ ...d, _id: d.label }))}
+            />
+            <RankedAmounts
+              title="Invoice status"
+              description="Current status of invoices issued in this period"
+              rows={data.status}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Billing uses invoice dates. Collections use payment dates. Reporting timezone is India
+            Standard Time.
+            {data.estimatedDates > 0 &&
+              " Collection dates are estimated for " + data.estimatedDates + " older payments."}
           </p>
-        </Card>
-
-        <Card className="border border-border/60 shadow-2xs p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground uppercase font-semibold">Active In Queue</span>
-            <Clock className="h-4 w-4 text-sky-600" />
-          </div>
-          <div className="text-2xl font-black mt-2 text-sky-600">{activeWaiting}</div>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            Dynamic arrival window tracking
+        </>
+      )}
+    </section>
+  );
+}
+function DailyOperations({ head }: { head: boolean }) {
+  const [day, setDay] = useState(hospitalDate());
+  const report = useReport<Operations>("/api/reports/operations?date=" + day);
+  const data = report?.data;
+  return (
+    <section className={panel} aria-label="Daily operations">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="mr-auto">
+          <h2 className="text-xl font-semibold tracking-tight">Daily operations</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {head ? "Hospital-wide" : "Your reception shift"} · India Standard Time
           </p>
-        </Card>
-
-        <Card className="border border-border/60 shadow-2xs p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground uppercase font-semibold">Digital Prescriptions</span>
-            <Pill className="h-4 w-4 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-black mt-2 text-emerald-600">{prescriptionsCount}</div>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            With diagnostic lab orders
-          </p>
-        </Card>
-
-        <Card className="border border-border/60 shadow-2xs p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground uppercase font-semibold">Hospital Staff</span>
-            <Users className="h-4 w-4 text-purple-600" />
-          </div>
-          <div className="text-2xl font-black mt-2 text-purple-600">
-            {doctors.length + admins.length}
-          </div>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            {doctors.length} Doctors &bull; {admins.length} Receptionists
-          </p>
-        </Card>
+        </div>
+        <div>
+          <label className="text-xs font-medium" htmlFor="operations-date">
+            Hospital date
+          </label>
+          <DatePicker
+            id="operations-date"
+            placeholder="Hospital date"
+            value={day}
+            onChange={setDay}
+          />
+        </div>
+        {data && (
+          <Button
+            variant="outline"
+            onClick={() =>
+              downloadReport(
+                "Daily operations",
+                day + " · India time · " + (head ? "Hospital" : "Reception shift"),
+                [
+                  {
+                    title: "Daily totals",
+                    chart: {
+                      title: "Billing and collections",
+                      unit: "INR",
+                      values: [
+                        ["Billed", total(data.invoices)],
+                        ["Collected", total(data.collections)],
+                      ],
+                    },
+                    columns: ["Measure", "Value"],
+                    rows: [
+                      ["Visits scheduled", count(data.attendance)],
+                      ["Invoices issued", count(data.invoices)],
+                      ["Billed", rupees(total(data.invoices))],
+                      ["Payments collected", rupees(total(data.collections))],
+                      [
+                        "Estimated legacy payment dates",
+                        data.collections.reduce((n, r) => n + r.estimated, 0),
+                      ],
+                    ],
+                  },
+                  {
+                    title: "Attendance",
+                    chart: {
+                      title: "Attendance by status",
+                      unit: "visits",
+                      values: data.attendance.map((r) => [r._id, r.count]),
+                    },
+                    columns: ["Status", "Visits"],
+                    rows: data.attendance.map((r) => [r._id, r.count]),
+                  },
+                  breakdownTable("Invoice status", data.invoices),
+                  breakdownTable("Payments collected", data.collections, true),
+                ],
+                undefined,
+                [
+                  ["Collections", rupees(total(data.collections))],
+                  ["Scheduled visits", count(data.attendance)],
+                  ["Completed", data.attendance.find((r) => r._id === "Completed")?.count || 0],
+                  ["Unpaid invoices", data.invoices.find((r) => r._id === "Pending")?.count || 0],
+                ],
+              )
+            }
+          >
+            <Download aria-hidden /> Download daily PDF
+          </Button>
+        )}
       </div>
-
-      {/* Quick Action Navigation Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card
-          onClick={() => navigate({ to: "/admin/appointments" as any })}
-          className="p-4 border border-border/60 hover:border-primary/50 transition-all cursor-pointer bg-card hover:bg-card/80 shadow-2xs group"
-        >
-          <div className="flex items-center justify-between">
-            <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary grid place-items-center">
-              <CalendarCheck className="h-5 w-5" />
-            </div>
-            <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
+      {!data ? (
+        <p role="status">{report?.error || "Loading daily report…"}</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <Metric
+              featured
+              label="Payments collected"
+              value={rupees(total(data.collections))}
+              detail={
+                count(data.collections) === 1
+                  ? "1 payment received"
+                  : count(data.collections) + " payments received"
+              }
+              icon={Wallet}
+            />
+            <Metric
+              label="Visits scheduled"
+              value={count(data.attendance)}
+              detail="All visit statuses"
+              icon={CalendarDays}
+            />
+            <Metric
+              label="Completed visits"
+              value={data.attendance.find((r) => r._id === "Completed")?.count || 0}
+              detail="Consultations completed"
+              icon={CalendarCheck}
+            />
+            <Metric
+              label="Unpaid invoices"
+              value={data.invoices.find((r) => r._id === "Pending")?.count || 0}
+              detail="Issued on selected date"
+              icon={Receipt}
+            />
           </div>
-          <h3 className="text-sm font-bold mt-3 text-foreground">Global Appointments Console</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Manage all hospital consultations, walk-in tokens, and patient check-ins.
-          </p>
-        </Card>
-
-        <Card
-          onClick={() => navigate({ to: "/admin/users" as any })}
-          className="p-4 border border-border/60 hover:border-primary/50 transition-all cursor-pointer bg-card hover:bg-card/80 shadow-2xs group"
-        >
-          <div className="flex items-center justify-between">
-            <div className="h-10 w-10 rounded-xl bg-purple-500/10 text-purple-600 grid place-items-center">
-              <Users className="h-5 w-5" />
-            </div>
-            <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-purple-600 transition-colors" />
+          <div className="grid gap-4 md:grid-cols-2">
+            <MixChart
+              key={"visits" + day}
+              title="Visit status"
+              description="Share of scheduled visits by attendance status"
+              rows={data.attendance}
+            />
+            <MixChart
+              key={"payments" + day}
+              title="Payment mix"
+              description="Share of the day's collections by method"
+              rows={data.collections}
+              money
+            />
           </div>
-          <h3 className="text-sm font-bold mt-3 text-foreground">24/7 Shift & Staff Roster</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Manage Morning, Evening, Night & General receptionists with Option B onboarding.
-          </p>
-        </Card>
-
-        <Card
-          onClick={() => navigate({ to: "/admin/follow-up" as any })}
-          className="p-4 border border-border/60 hover:border-primary/50 transition-all cursor-pointer bg-card hover:bg-card/80 shadow-2xs group"
-        >
-          <div className="flex items-center justify-between">
-            <div className="h-10 w-10 rounded-xl bg-amber-500/10 text-amber-600 grid place-items-center">
-              <PhoneCall className="h-5 w-5" />
-            </div>
-            <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-amber-600 transition-colors" />
-          </div>
-          <h3 className="text-sm font-bold mt-3 text-foreground">PRCS Call & Follow-Up List</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Review unconfirmed bookings and prioritize proactive reminder phone calls.
-          </p>
-        </Card>
-
-        <Card
-          onClick={() => navigate({ to: "/admin/activity" as any })}
-          className="p-4 border border-border/60 hover:border-primary/50 transition-all cursor-pointer bg-card hover:bg-card/80 shadow-2xs group"
-        >
-          <div className="flex items-center justify-between">
-            <div className="h-10 w-10 rounded-xl bg-teal-500/10 text-teal-600 grid place-items-center">
-              <Activity className="h-5 w-5" />
-            </div>
-            <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-teal-600 transition-colors" />
-          </div>
-          <h3 className="text-sm font-bold mt-3 text-foreground">Activity Log & Audit Trail</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Real-time cross-role audit stream of clinical, queue, leave, and PRCS events.
-          </p>
-        </Card>
-      </div>
-
-      {/* Recent Hospital OPD Stream Table */}
-      <Card className="border border-border/60 shadow-sm overflow-hidden">
-        <CardHeader className="bg-muted/20 pb-3 border-b border-border/40">
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="text-base flex items-center gap-2">
-                <Activity className="h-4 w-4 text-primary" />
-                Live Hospital OPD Stream (Latest Consultations)
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Real-time appointment stream across all hospital departments.
-              </CardDescription>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate({ to: "/admin/appointments" as any })}
-              className="text-xs text-primary gap-1"
-            >
-              View Full Console &rarr;
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {appointments.length === 0 ? (
-            <div className="py-16 text-center text-xs text-muted-foreground">
-              No appointments registered in the hospital system yet.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-16 text-center">Token</TableHead>
-                    <TableHead>Patient</TableHead>
-                    <TableHead>Doctor & Specialty</TableHead>
-                    <TableHead>Date & Arrival Window</TableHead>
-                    <TableHead>Symptoms / Reason</TableHead>
-                    <TableHead className="text-right">Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {appointments.slice(0, 6).map((appt) => (
-                    <TableRow key={appt._id}>
-                      <TableCell className="text-center font-bold">
-                        <span className="inline-block px-2 py-0.5 rounded-lg bg-primary/10 text-primary text-xs font-black">
-                          #{appt.queuePosition || 1}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-semibold text-xs text-foreground">
-                          {appt.patientId?.userId?.name || "Patient"}
-                        </div>
-                        <span className="text-[11px] text-muted-foreground">
-                          {appt.patientId?.userId?.phone || "--"}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium text-xs text-foreground">
-                          {appt.doctorId?.userId?.name || "Dr. Specialist"}
-                        </div>
-                        <span className="text-[11px] text-muted-foreground">
-                          {appt.doctorId?.specialization || "General"} &bull; {appt.doctorId?.departmentId?.departmentName || "OPD"}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        <span className="font-semibold text-foreground block">
-                          {formatDate(appt.appointmentDate)}
-                        </span>
-                        <span className="text-primary font-medium text-[11px]">
-                          {formatTimeWindow(appt.estimatedWindowStart)} – {formatTimeWindow(appt.estimatedWindowEnd)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="max-w-[180px]">
-                        <p className="text-xs text-muted-foreground truncate" title={appt.symptoms}>
-                          {appt.symptoms || "Routine Consultation"}
-                        </p>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {getStatusBadge(appt.status)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+          <RankedAmounts
+            title="Daily invoice register"
+            description="Invoices issued on the selected date"
+            rows={data.invoices}
+          />
+          {data.collections.some((r) => r.estimated > 0) && (
+            <p className="text-xs text-muted-foreground">
+              Older payments use their last update when the payment date is unavailable.
+            </p>
           )}
-        </CardContent>
-      </Card>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Dashboard() {
+  const head = useAuth().user?.isSuperAdmin === true;
+  const [view, setView] = useState<"finance" | "day" | "directory">("finance");
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={head ? "Management dashboard" : "Reception dashboard"}
+        description={
+          head
+            ? "Financial performance, clinic operations and the doctor directory."
+            : "Attendance, billing and collections for your shift."
+        }
+      />
+      {head && (
+        <nav
+          aria-label="Dashboard reports"
+          className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl border bg-card p-1"
+        >
+          {(
+            [
+              { id: "finance", name: "Financial reports", icon: BarChart3 },
+              { id: "day", name: "Daily operations", icon: CalendarDays },
+              { id: "directory", name: "Doctor directory", icon: Stethoscope },
+            ] as const
+          ).map((item) => (
+            <Button
+              type="button"
+              key={item.id}
+              size="sm"
+              variant={view === item.id ? "secondary" : "ghost"}
+              className={view === item.id ? "bg-primary/10 text-primary" : ""}
+              aria-pressed={view === item.id}
+              onClick={() => setView(item.id)}
+            >
+              <item.icon aria-hidden />
+              {item.name}
+            </Button>
+          ))}
+        </nav>
+      )}
+      {head && view === "directory" ? (
+        <DoctorDirectory />
+      ) : head && view === "finance" ? (
+        <Finance />
+      ) : (
+        <DailyOperations head={head} />
+      )}
+      <nav aria-label="Management shortcuts" className="grid gap-2 sm:flex sm:flex-wrap">
+        <Button asChild variant="outline">
+          <Link to="/admin/billing">
+            <Receipt />
+            Open billing
+          </Link>
+        </Button>
+        {head ? (
+          <Button asChild variant="outline">
+            <Link to="/admin/users">
+              <Users />
+              Manage staff accounts
+            </Link>
+          </Button>
+        ) : (
+          <>
+            <Button asChild variant="outline">
+              <Link to="/admin/appointments">
+                <ClipboardCheck />
+                Open check-in desk
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/admin/follow-up">
+                <PhoneCall />
+                Open follow-up list
+              </Link>
+            </Button>
+          </>
+        )}
+      </nav>
     </div>
   );
 }

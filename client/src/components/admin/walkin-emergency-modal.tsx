@@ -14,6 +14,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { toast } from "sonner";
+import {hospitalDate} from "@/lib/hospital-date";
 import { apiRequest } from "@/lib/api";
 import {
   Dialog,
@@ -108,11 +109,11 @@ export function WalkinEmergencyModal({
 
   const fetchDoctors = async () => {
     try {
-      const res = await apiRequest<{ success: boolean; data: DoctorOption[] }>("/api/doctors");
+      const res = await apiRequest<{ success: boolean; data: DoctorOption[] }>("/api/doctors?availableOn="+hospitalDate());
       if (res.success && res.data) {
         setDoctors(res.data);
-        if (!selectedDoctorId && res.data.length > 0) {
-          setSelectedDoctorId(res.data[0]._id);
+        if (!res.data.some(d=>d._id===selectedDoctorId)) {
+          setSelectedDoctorId(res.data[0]?._id ?? "");
         }
       }
     } catch (err) {
@@ -171,7 +172,7 @@ export function WalkinEmergencyModal({
     try {
       const payload = {
         doctorId: selectedDoctorId,
-        appointmentDate: new Date().toISOString().split("T")[0],
+        appointmentDate: hospitalDate(),
         appointmentType,
         symptoms:
           symptoms.trim() ||
@@ -212,7 +213,7 @@ export function WalkinEmergencyModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto bg-slate-950 border-slate-800 text-slate-100 p-6">
+      <DialogContent className="max-w-2xl grid-cols-1 bg-slate-950 border-slate-800 text-slate-100 p-4 sm:p-6">
         <DialogHeader className="pb-3 border-b border-slate-800">
           <div className="flex items-center gap-2">
             {appointmentType === "Emergency" ? (
@@ -245,8 +246,8 @@ export function WalkinEmergencyModal({
             <div
               className={`p-6 rounded-2xl border text-center ${
                 bookedResult.appointmentType === "Emergency"
-                  ? "bg-gradient-to-br from-rose-50 to-red-50 dark:from-rose-950/40 dark:to-red-950/30 border-rose-200 dark:border-rose-800/60"
-                  : "bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border-emerald-200 dark:border-emerald-800/60"
+                  ? "bg-rose-950 border-rose-400"
+                  : "bg-emerald-950 border-emerald-400"
               }`}
             >
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-3 bg-white/10">
@@ -263,7 +264,7 @@ export function WalkinEmergencyModal({
                 )}
               </div>
 
-              <div className="text-5xl font-extrabold tracking-tight text-white mb-2">
+              <div className="wrap-anywhere text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-2">
                 Token #{bookedResult.queuePosition}
               </div>
 
@@ -307,10 +308,10 @@ export function WalkinEmergencyModal({
               </div>
             </div>
 
-            <div className="flex gap-3 justify-end">
+            <div className="grid gap-3 sm:flex sm:justify-end">
               <Button
                 variant="outline"
-                className="border-slate-800 text-slate-300 hover:bg-slate-900"
+                className="border-slate-600 bg-slate-900 text-white hover:bg-slate-800 hover:text-white"
                 onClick={() => {
                   setBookedResult(null);
                   setPatientName("");
@@ -332,7 +333,7 @@ export function WalkinEmergencyModal({
         ) : (
           <form onSubmit={handleSubmit} className="space-y-5 pt-3">
             {/* Triage Urgency Mode Selector */}
-            <div className="grid grid-cols-2 gap-3 p-1 bg-slate-900 rounded-xl border border-slate-800">
+            <div className="grid gap-2 sm:grid-cols-2 p-1 bg-slate-900 rounded-xl border border-slate-800">
               <button
                 type="button"
                 onClick={() => setAppointmentType("Walkin")}
@@ -367,7 +368,7 @@ export function WalkinEmergencyModal({
                 <div className="text-xs text-rose-950 dark:text-rose-100">
                   <span className="font-bold text-rose-700 dark:text-rose-400">Real-Time Queue Recalculation Notice:</span> This
                   patient will be placed ahead of non-emergency waiting patients. All subsequent
-                  booked appointments will automatically shift forward (+15 min) with live
+                  booked appointments will automatically receive updated arrival windows with live
                   notifications.
                 </div>
               </div>
@@ -375,11 +376,11 @@ export function WalkinEmergencyModal({
 
             {/* Patient Mode Toggle */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                   Patient Intake Mode
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -523,7 +524,9 @@ export function WalkinEmergencyModal({
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Target Specialist & Department
               </label>
-              <Select value={selectedDoctorId} onValueChange={setSelectedDoctorId}>
+              <Select value={selectedDoctorId} onValueChange={(doctorId) => {
+                if (doctorId) setSelectedDoctorId(doctorId);
+              }}>
                 <SelectTrigger className="w-full bg-slate-900 border-slate-700 text-white text-xs h-10 font-medium">
                   <SelectValue placeholder="Select Doctor..." />
                 </SelectTrigger>
@@ -595,7 +598,7 @@ export function WalkinEmergencyModal({
             </div>
 
             {/* Footer buttons */}
-            <div className="pt-3 border-t border-slate-800 flex justify-end gap-3">
+            <div className="pt-3 border-t border-slate-800 grid gap-3 sm:flex sm:justify-end">
               <Button
                 type="button"
                 variant="outline"

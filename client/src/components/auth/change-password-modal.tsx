@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Lock, CheckCircle2, Loader2, KeyRound } from "lucide-react";
+import { Eye, EyeOff, CheckCircle2, Loader2, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import {
@@ -13,6 +13,24 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+function PasswordInput(props: React.ComponentProps<typeof Input>) {
+  const [shown, setShown] = useState(false);
+  const Icon = shown ? EyeOff : Eye;
+  return (
+    <div className="relative">
+      <Input {...props} type={shown ? "text" : "password"} className="h-10 rounded-xl pr-12" />
+      <button
+        type="button"
+        aria-label={(shown ? "Hide " : "Show ") + props.id + " password"}
+        aria-pressed={shown}
+        onClick={() => setShown(!shown)}
+        className="absolute inset-y-0 right-0 px-3"
+      >
+        <Icon size={18} />
+      </button>
+    </div>
+  );
+}
 export function ChangePasswordModal() {
   const { user, changePassword } = useAuth();
   const [currentPassword, setCurrentPassword] = useState("");
@@ -43,6 +61,9 @@ export function ChangePasswordModal() {
     setLoading(true);
     try {
       await changePassword(currentPassword, newPassword);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
       toast.success("Password updated successfully. Welcome to your shift!");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to update password.";
@@ -65,12 +86,10 @@ export function ChangePasswordModal() {
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
             <KeyRound className="h-6 w-6" />
           </div>
-          <DialogTitle className="text-xl font-semibold">
-            Update Temporary Password
-          </DialogTitle>
+          <DialogTitle className="text-xl font-semibold">Update Temporary Password</DialogTitle>
           <DialogDescription className="text-sm text-muted-foreground">
-            Hi {user?.name}, you are currently signed in with a temporary access key.
-            Please set your permanent confidential password to continue.
+            Hi {user?.name}, you are currently signed in with a temporary access key. Please set
+            your permanent confidential password to continue.
           </DialogDescription>
         </DialogHeader>
 
@@ -79,7 +98,7 @@ export function ChangePasswordModal() {
             <Label htmlFor="current-pw" className="text-xs font-medium">
               Temporary / Current Password
             </Label>
-            <Input
+            <PasswordInput
               id="current-pw"
               type="password"
               required
@@ -94,7 +113,7 @@ export function ChangePasswordModal() {
             <Label htmlFor="new-pw" className="text-xs font-medium">
               New Permanent Password
             </Label>
-            <Input
+            <PasswordInput
               id="new-pw"
               type="password"
               required
@@ -112,7 +131,7 @@ export function ChangePasswordModal() {
             <Label htmlFor="confirm-pw" className="text-xs font-medium">
               Confirm New Password
             </Label>
-            <Input
+            <PasswordInput
               id="confirm-pw"
               type="password"
               required
