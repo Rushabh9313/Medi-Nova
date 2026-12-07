@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const { shiftHours } = require('../services/doctorRoster');
 const {
   registerUser,
@@ -18,6 +19,30 @@ const {
 
 const router = express.Router();
 
+const loginLimitOptions = {
+  windowMs: 60 * 1000,
+  skipSuccessfulRequests: true,
+  handler(_req, res) {
+    const seconds = Number(res.get('Retry-After'));
+    res.status(429).json({
+      success: false,
+      message: `Too many failed sign-ins. Try again in ${seconds} second${seconds === 1 ? '' : 's'}.`,
+      data: null,
+    });
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+const networkLoginLimit = rateLimit({ ...loginLimitOptions, limit: 1000 });
+const accountLoginLimit = rateLimit({
+  ...loginLimitOptions,
+  limit: 120,
+  keyGenerator(req) {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    return JSON.stringify([req.ip, email]);
+  },
+});
+
 router.patch('/admins/:id/retire', protect, authorize('SuperAdmin'), async (req,res,next) => {
   try {
     const staff = await require('../models/Admin').findOne({userId:req.params.id,isSuperAdmin:false});
@@ -28,7 +53,7 @@ router.patch('/admins/:id/retire', protect, authorize('SuperAdmin'), async (req,
   } catch(error) {next(error);}
 });
 router.post('/register', registerValidation, handleValidationErrors, registerUser);
-router.post('/login', loginValidation, handleValidationErrors, loginUser);
+router.post('/login', networkLoginLimit, loginValidation, accountLoginLimit, handleValidationErrors, loginUser);
 
 router.post(
   '/admins',

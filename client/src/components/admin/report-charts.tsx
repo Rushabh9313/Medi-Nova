@@ -38,12 +38,12 @@ export function Metric({
     <div
       className={
         featured
-          ? "min-w-0 rounded-2xl border border-teal-800 bg-gradient-to-br from-teal-800 to-cyan-700 p-4 text-white shadow-xs"
+          ? "report-metric-featured min-w-0 rounded-2xl border p-4 shadow-xs"
           : "min-w-0 rounded-2xl border border-border/75 bg-card p-4 shadow-xs"
       }
     >
       <div className="flex items-start justify-between gap-1">
-        <p className={`text-xs font-medium ${featured ? "text-teal-50" : "text-muted-foreground"}`}>
+        <p className={`text-xs font-medium ${featured ? "" : "text-muted-foreground"}`}>
           {label}
         </p>
         <span
@@ -55,7 +55,7 @@ export function Metric({
       <p className="my-2 break-words text-[clamp(1.25rem,2.1vw,1.9rem)] font-semibold leading-tight tracking-tight tabular-nums">
         {value}
       </p>
-      <p className={`text-xs ${featured ? "text-teal-50" : "text-muted-foreground"}`}>{detail}</p>
+      <p className={`text-xs ${featured ? "" : "text-muted-foreground"}`}>{detail}</p>
     </div>
   );
 }

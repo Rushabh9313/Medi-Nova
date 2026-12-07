@@ -15,7 +15,6 @@ console.log('All models loaded successfully');
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const rateLimit = require('express-rate-limit');
 const connectDB = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const departmentRoutes = require('./routes/departmentRoutes');
@@ -39,19 +38,6 @@ const corsOptions = {
   optionsSuccessStatus: 200,
 };
 
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  skipSuccessfulRequests: true,
-  message: {
-    success: false,
-    message: 'Too many login attempts. Please try again in a few minutes.',
-    data: null,
-  },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
 app.use(cors(corsOptions));
 app.use(express.json());
 
@@ -59,7 +45,6 @@ app.use(express.json());
 
 app.use('/api/reports', require('./routes/reportRoutes'));
 app.use('/api/billing', require('./routes/billingRoutes'));
-app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/departments', departmentRoutes);
 app.use('/api/appointments', appointmentRoutes);

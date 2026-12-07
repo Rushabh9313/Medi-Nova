@@ -183,6 +183,12 @@
   box-shadow: var(--shadow-soft-value);
 }
 
+.report-metric-featured {
+  background-color: #115e59;
+  border-color: #0f524e;
+  color: #fff;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

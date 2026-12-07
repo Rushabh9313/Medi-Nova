@@ -2,7 +2,7 @@
 
 MediNova connects outpatient booking, reception check-in, consultation, prescriptions and billing through a single visit record. A patient can see when to arrive, a receptionist can see which doctors are working, and a manager can reconcile fees with payments.
 
-[Download the 48-page editable college report](MediNova_College_Project_Report.docx) · [View the sample financial PDF](output/pdf/MediNova-Financial-Sample.pdf) · [Follow the role-by-role walkthrough](MediNova_Project_Guide.md)
+[Editable college report](MediNova_College_Project_Report.docx) · [Project presentation](MediNova.pptx) · [Sample financial PDF](output/pdf/MediNova-Financial-Sample.pdf) · [Role-by-role walkthrough](MediNova_Project_Guide.md)
 
 ## Features by role
 
@@ -98,6 +98,19 @@ node server/demo-host.cjs
 ```
 
 Open the [local isolated demo](http://127.0.0.1:8125/). The host prints the path to its private role file. Create a receptionist from the super-admin account to demonstrate payment recording. External SMS is disabled in this mode. To share the demo, run `ngrok http http://127.0.0.1:8125 --inspect=false` with an authenticated ngrok agent in another terminal. Share its HTTPS forwarding URL and keep the host laptop awake.
+
+### Share an existing installation with an invitation
+
+Use this option when the demonstration needs accounts and visits already in the configured MongoDB database. Actions use that database and its configured SMS provider. Keep the API on port 5000 and the prediction service running as described above. Build and start the same-origin frontend from the repository root in PowerShell.
+
+```powershell
+npm --prefix client run build:demo
+$env:NITRO_HOST = '127.0.0.1'
+$env:NITRO_PORT = '8128'
+node client/.output-demo/server/index.mjs
+```
+
+In a second terminal at the repository root, run `node server/share-gateway.cjs`. In a third, run `ngrok http http://127.0.0.1:8131 --inspect=false`. Append the private `/open/…` path printed by the gateway to ngrok's HTTPS address and share the complete link with invited participants. The bare address also accepts the invitation link or code. Each participant then signs in to MediNova with their own account. Restarting the gateway generates a new invitation and expires previous share sessions.
 
 ## Tests and production build
 

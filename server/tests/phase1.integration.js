@@ -37,6 +37,36 @@ test('Phase 1 patient, doctor and reception workflows', { timeout: 180000 }, asy
       const saved = await Patient.findOne({userId:registered.data.user.id});
       assert.equal(saved.dob.toISOString().slice(0, 10), '1996-02-29');
     });
+    await t.test('successful sign-ins and switching accounts preserve the login allowance', async () => {
+      const password = 'TestSignIn123';
+      const hash = await require('bcryptjs').hash(password, 4);
+      for (const [role, staffId] of [['Patient'], ['Doctor'], ['Admin', 'ADM_QA1'], ['Admin', 'ADM_QA2']]) {
+        const email = (staffId || role).toLowerCase() + '@signin.example.test';
+        const user = await User.create({ name: 'Sign In QA', role, email, password: hash });
+        if (staffId) {
+          await mongoose.models.Admin.create({ userId: user._id, adminId: staffId, isSuperAdmin: staffId === 'ADM_QA2' });
+        }
+        const credentials = { email, password, adminId: staffId };
+        const started = Date.now();
+        for (let batch = 0; batch < 10; batch++) {
+          await Promise.all(Array.from({ length: 10 }, () => api(null, 'POST', '/auth/login', credentials)));
+        }
+        t.diagnostic(`${staffId || role}: 100 successful logins in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+      }
+      const missingPassword = { email: 'another@example.test' };
+      for (let i = 0; i < 120; i++) {
+        await api(null, 'POST', '/auth/login', missingPassword, 400);
+      }
+      const blocked = await fetch(base + '/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: ' ANOTHER@example.test ' }),
+      });
+      assert.equal(blocked.status, 429);
+      const wait = Number(blocked.headers.get('Retry-After'));
+      assert.ok(wait > 0 && wait <= 60);
+      assert.match((await blocked.json()).message, new RegExp(wait + ' seconds?'));
+      await api(null, 'POST', '/auth/login', { email: 'patient@signin.example.test', password });
+    });
     await t.test('queue windows follow the hospital date across midnight in India', () => {
       const { calculateEstimatedWindow } = require('../services/queueService');
       const { hospitalDateKey } = require('../services/hospitalDate');
